@@ -1,0 +1,1022 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light" />
+  <title>Zen Photo Stream — Unsplash + PhotoSwipe v5</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/photoswipe@5.4.4/dist/photoswipe.css" />
+  <style>
+    :root {
+      --bg: #fafafa;
+      --surface: rgba(255, 255, 255, 0.88);
+      --border: rgba(0, 0, 0, 0.09);
+      --text: #111113;
+      --muted: #66666e;
+      --accent: #111113;
+      --accent-fg: #ffffff;
+      --gap: 10px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+      min-height: 100vh;
+      overscroll-behavior-y: none;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Auto-hiding minimal top bar */
+    .topbar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 50;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 16px;
+      background: var(--surface);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border-bottom: 1px solid var(--border);
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease;
+    }
+
+    .topbar.hidden {
+      transform: translateY(-100%);
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .search-wrap {
+      position: relative;
+      flex: 1;
+      max-width: 360px;
+      display: flex;
+      align-items: center;
+    }
+
+    .search-input {
+      width: 100%;
+      background: rgba(0, 0, 0, 0.045);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 8px 32px 8px 12px;
+      border-radius: 9px;
+      font-size: 13.5px;
+      outline: none;
+      transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
+    }
+
+    .search-input::placeholder {
+      color: var(--muted);
+    }
+
+    .search-input:focus {
+      background: #ffffff;
+      border-color: rgba(0, 0, 0, 0.28);
+      box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.05);
+    }
+
+    .clear-search {
+      position: absolute;
+      right: 8px;
+      background: none;
+      border: none;
+      color: var(--muted);
+      font-size: 16px;
+      cursor: pointer;
+      display: none;
+      line-height: 1;
+      padding: 2px 4px;
+    }
+
+    .clear-search.visible { display: block; }
+    .clear-search:hover { color: var(--text); }
+
+    .pills {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .pills::-webkit-scrollbar { display: none; }
+
+    .pill, .btn, .select-ctrl {
+      background: rgba(0, 0, 0, 0.04);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      padding: 7px 12px;
+      border-radius: 8px;
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s ease;
+    }
+
+    .pill:hover, .btn:hover, .select-ctrl:hover {
+      color: var(--text);
+      background: rgba(0, 0, 0, 0.08);
+    }
+
+    .pill.active, .btn.active {
+      background: var(--accent);
+      color: var(--accent-fg);
+      border-color: var(--accent);
+    }
+
+    .select-ctrl {
+      color: var(--text);
+      outline: none;
+      appearance: none;
+      padding-right: 12px;
+    }
+
+    .select-ctrl option {
+      background: #ffffff;
+      color: var(--text);
+    }
+
+    .spacer { flex: 1; }
+
+    .btn-primary {
+      background: var(--accent);
+      color: var(--accent-fg);
+      border-color: var(--accent);
+      font-weight: 600;
+    }
+    .btn-primary:hover {
+      background: #2b2b30;
+      color: var(--accent-fg);
+      border-color: #2b2b30;
+    }
+
+    /* Main gallery container — zero overlays on photos */
+    main {
+      padding: 64px var(--gap) 48px;
+      max-width: 100%;
+    }
+
+    .masonry {
+      display: flex;
+      gap: var(--gap);
+      align-items: flex-start;
+      width: 100%;
+    }
+
+    .masonry-col {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: var(--gap);
+      min-width: 0;
+    }
+
+    /* Cinema 1-column large scroll mode */
+    .masonry.cinema {
+      max-width: 1280px;
+      margin: 0 auto;
+    }
+
+    .photo-card {
+      position: relative;
+      width: 100%;
+      overflow: hidden;
+      cursor: zoom-in;
+      border-radius: 2px;
+      user-select: none;
+    }
+
+    .photo-card img {
+      display: block;
+      width: 100%;
+      height: auto;
+      opacity: 0;
+      transition: opacity 0.25s ease;
+    }
+
+    .photo-card img.loaded {
+      opacity: 1;
+    }
+
+    /* Subtle status / infinite loader */
+    .status-bar {
+      text-align: center;
+      padding: 36px 16px;
+      color: var(--muted);
+      font-size: 13.5px;
+    }
+
+    .error-box {
+      max-width: 480px;
+      margin: 80px auto;
+      padding: 20px;
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      border-radius: 12px;
+      color: #b91c1c;
+      text-align: center;
+      font-size: 14px;
+      line-height: 1.5;
+      display: none;
+    }
+
+    /* Access Key Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 200;
+      background: rgba(15, 15, 18, 0.42);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .modal-backdrop.open { display: flex; }
+
+    .modal {
+      width: 100%;
+      max-width: 440px;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 24px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.14);
+    }
+
+    .modal h2 {
+      font-size: 18px;
+      margin-bottom: 8px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .modal p {
+      font-size: 13.5px;
+      color: var(--muted);
+      line-height: 1.5;
+      margin-bottom: 16px;
+    }
+
+    .modal code {
+      background: rgba(0, 0, 0, 0.06);
+      padding: 2px 6px;
+      border-radius: 4px;
+      color: var(--text);
+      font-size: 12px;
+    }
+
+    .key-input {
+      width: 100%;
+      background: #f4f4f6;
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 10px 12px;
+      border-radius: 9px;
+      font-size: 13.5px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      margin-bottom: 14px;
+      outline: none;
+    }
+
+    .key-input:focus {
+      background: #ffffff;
+      border-color: rgba(0, 0, 0, 0.35);
+    }
+
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    /* PhotoSwipe v5 Light Theme & Zen mode */
+    .pswp {
+      --pswp-bg: #f8f8fa;
+      --pswp-icon-color: #18181b;
+      --pswp-icon-color-secondary: rgba(255, 255, 255, 0.9);
+    }
+
+    .pswp__counter {
+      color: #18181b;
+      text-shadow: 0 1px 2px rgba(255, 255, 255, 0.9);
+      font-weight: 500;
+    }
+
+    .pswp--zen-hidden .pswp__top-bar,
+    .pswp--zen-hidden .pswp__button--arrow {
+      opacity: 0 !important;
+      pointer-events: none !important;
+    }
+
+    .pswp__raw-badge {
+      height: 30px;
+      margin-top: 15px;
+      margin-right: 8px;
+      padding: 0 10px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.84);
+      border: 1px solid rgba(0, 0, 0, 0.12);
+      color: #27272a;
+      font-size: 11.5px;
+      font-weight: 500;
+      letter-spacing: 0.02em;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+      transition: background 0.15s, border-color 0.15s;
+    }
+
+    .pswp__raw-badge:hover {
+      background: #ffffff;
+      border-color: rgba(0, 0, 0, 0.24);
+    }
+
+    .pswp__raw-badge.is-raw {
+      background: rgba(22, 163, 74, 0.14);
+      border-color: rgba(22, 163, 74, 0.4);
+      color: #15803d;
+    }
+
+    .pswp__raw-badge.is-loading {
+      background: rgba(202, 138, 4, 0.14);
+      border-color: rgba(202, 138, 4, 0.4);
+      color: #a16207;
+    }
+
+    .pswp__custom-icon-btn {
+      width: 44px;
+      height: 60px;
+      background: none;
+      border: none;
+      color: #18181b;
+      filter: drop-shadow(0 1px 2px rgba(255, 255, 255, 0.85));
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0.82;
+      transition: opacity 0.15s;
+    }
+    .pswp__custom-icon-btn:hover { opacity: 1; }
+
+    @media (max-width: 820px) {
+      .pills { display: none; }
+      .spacer { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+  <header class="topbar" id="topbar">
+    <div class="search-wrap">
+      <input
+        type="text"
+        id="searchInput"
+        class="search-input"
+        placeholder="Search clean photos (press / to focus)..."
+        autocomplete="off"
+      />
+      <button class="clear-search" id="clearSearchBtn" title="Clear search">×</button>
+    </div>
+
+    <div class="pills" id="topicPills">
+      <button class="pill active" data-query="">Editorial</button>
+      <button class="pill" data-query="wallpapers">Wallpapers</button>
+      <button class="pill" data-query="nature">Nature</button>
+      <button class="pill" data-query="architecture">Architecture</button>
+      <button class="pill" data-query="film photography">Film</button>
+      <button class="pill" data-query="minimal">Minimal</button>
+    </div>
+
+    <select id="orientationSelect" class="select-ctrl" title="Photo Orientation">
+      <option value="">All Shapes</option>
+      <option value="landscape">Landscape</option>
+      <option value="portrait">Portrait</option>
+      <option value="squarish">Square</option>
+    </select>
+
+    <div class="spacer"></div>
+
+    <button class="btn" id="layoutBtn" title="Switch between Multi-Column Grid and Single-Column Scroll">Cinema: Off</button>
+    <button class="btn btn-primary" id="fullscreenFlowBtn" title="Open Fullscreen Viewer">Fullscreen</button>
+    <button class="btn" id="keyBtn" title="Configure Unsplash Access Key">API Key</button>
+  </header>
+
+  <main>
+    <div id="errorBox" class="error-box"></div>
+    <div id="masonry" class="masonry"></div>
+    <div id="statusBar" class="status-bar"></div>
+  </main>
+
+  <!-- Access Key Setup Modal -->
+  <div class="modal-backdrop" id="keyModal">
+    <div class="modal">
+      <h2>Unsplash Access Key</h2>
+      <p>
+        Create a free Demo app at <code>unsplash.com/oauth/applications</code> and paste your
+        <strong>Access Key</strong> below. Stored locally in your browser only.
+      </p>
+      <input
+        type="password"
+        id="keyInput"
+        class="key-input"
+        placeholder="Paste Access Key here..."
+        autocomplete="off"
+      />
+      <div class="modal-actions">
+        <button class="btn" id="toggleKeyVisBtn" type="button">Show</button>
+        <button class="btn" id="closeModalBtn" type="button">Close</button>
+        <button class="btn btn-primary" id="saveKeyBtn" type="button">Save & Load</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import PhotoSwipeLightbox from 'https://cdn.jsdelivr.net/npm/photoswipe@5.4.4/dist/photoswipe-lightbox.esm.min.js';
+    import PhotoSwipe from 'https://cdn.jsdelivr.net/npm/photoswipe@5.4.4/dist/photoswipe.esm.min.js';
+
+    const STORAGE_KEY = 'unsplash_zen_access_key';
+    const PER_PAGE = 30;
+
+    // App State
+    let accessKey = (localStorage.getItem(STORAGE_KEY) || '').trim();
+    let query = '';
+    let orientation = '';
+    let page = 1;
+    let isFetching = false;
+    let hasMore = true;
+    let cinemaMode = false;
+    let seenIds = new Set();
+    let slides = []; // Shared directly as PhotoSwipe dataSource
+    let colEls = [];
+    let colHeights = [];
+
+    // DOM References
+    const topbar = document.getElementById('topbar');
+    const searchInput = document.getElementById('searchInput');
+    const clearSearchBtn = document.getElementById('clearSearchBtn');
+    const topicPills = document.getElementById('topicPills');
+    const orientationSelect = document.getElementById('orientationSelect');
+    const layoutBtn = document.getElementById('layoutBtn');
+    const fullscreenFlowBtn = document.getElementById('fullscreenFlowBtn');
+    const keyBtn = document.getElementById('keyBtn');
+    const masonryEl = document.getElementById('masonry');
+    const statusBar = document.getElementById('statusBar');
+    const errorBox = document.getElementById('errorBox');
+    const keyModal = document.getElementById('keyModal');
+    const keyInput = document.getElementById('keyInput');
+    const toggleKeyVisBtn = document.getElementById('toggleKeyVisBtn');
+    const closeModalBtn = document.getElementById('closeModalBtn');
+    const saveKeyBtn = document.getElementById('saveKeyBtn');
+
+    function withImgParams(baseUrl, params) {
+      const sep = baseUrl.includes('?') ? '&' : '?';
+      return `${baseUrl}${sep}${params}`;
+    }
+
+    function formatMegapixels(w, h) {
+      return ((w * h) / 1_000_000).toFixed(1) + ' MP';
+    }
+
+    // Build responsive masonry columns without reflow jumps on infinite scroll
+    function getColumnCount() {
+      if (cinemaMode) return 1;
+      const w = window.innerWidth;
+      if (w >= 1800) return 4;
+      if (w >= 1100) return 3;
+      if (w >= 640) return 2;
+      return 1;
+    }
+
+    function rebuildColumns() {
+      const count = getColumnCount();
+      masonryEl.classList.toggle('cinema', cinemaMode);
+      masonryEl.innerHTML = '';
+      colEls = [];
+      colHeights = new Array(count).fill(0);
+
+      for (let i = 0; i < count; i++) {
+        const col = document.createElement('div');
+        col.className = 'masonry-col';
+        masonryEl.appendChild(col);
+        colEls.push(col);
+      }
+
+      slides.forEach((item, idx) => appendCardToShortestCol(item, idx));
+    }
+
+    function appendCardToShortestCol(item, index) {
+      if (!colEls.length) rebuildColumns();
+
+      let shortestIdx = 0;
+      for (let i = 1; i < colHeights.length; i++) {
+        if (colHeights[i] < colHeights[shortestIdx]) shortestIdx = i;
+      }
+
+      const card = document.createElement('div');
+      card.className = 'photo-card';
+      card.style.backgroundColor = item.color || '#eaeaea';
+      card.style.aspectRatio = `${item.width} / ${item.height}`;
+
+      const img = document.createElement('img');
+      img.src = cinemaMode ? item.src : item.msrc;
+      img.alt = item.alt;
+      img.loading = index < 6 ? 'eager' : 'lazy';
+      img.decoding = 'async';
+      img.onload = () => img.classList.add('loaded');
+
+      card.appendChild(img);
+      card.addEventListener('click', () => lightbox.loadAndOpen(index));
+
+      item.thumbEl = img;
+      colEls[shortestIdx].appendChild(card);
+      colHeights[shortestIdx] += item.height / item.width;
+    }
+
+    // PhotoSwipe v5 Initialization
+    const lightbox = new PhotoSwipeLightbox({
+      dataSource: slides,
+      pswpModule: PhotoSwipe,
+      bgOpacity: 1,
+      spacing: 0.05,
+      loop: false,
+      wheelToZoom: true,
+      pinchToClose: true,
+      closeOnVerticalDrag: true,
+      preload: [1, 2],
+      initialZoomLevel: 'fit',
+      secondaryZoomLevel: (zoomLevel) => Math.max(1, zoomLevel.fit * 2),
+      maxZoomLevel: (zoomLevel) => Math.max(2.5, zoomLevel.fit * 4),
+    });
+
+    // Smooth zoom animation back and forth to grid thumbnail
+    lightbox.addFilter('thumbEl', (thumbEl, data) => data.thumbEl || thumbEl);
+
+    let rawBadgeEl = null;
+
+    function updateRawBadge(pswp) {
+      if (!rawBadgeEl || !pswp?.currSlide?.data) return;
+      const d = pswp.currSlide.data;
+      const mp = formatMegapixels(d.width, d.height);
+      rawBadgeEl.classList.remove('is-raw', 'is-loading');
+
+      if (d.rawLoaded) {
+        rawBadgeEl.classList.add('is-raw');
+        rawBadgeEl.textContent = `RAW ${d.width}×${d.height} (${mp})`;
+        rawBadgeEl.title = 'Viewing untouched 100% original camera resolution';
+      } else if (d.rawLoading) {
+        rawBadgeEl.classList.add('is-loading');
+        rawBadgeEl.textContent = `Loading RAW ${mp}…`;
+        rawBadgeEl.title = 'Decoding uncompressed original image';
+      } else {
+        rawBadgeEl.textContent = `2.5K · Zoom or click for RAW (${mp})`;
+        rawBadgeEl.title = 'Zoom in or click here to swap to original RAW file (Shortcut: R)';
+      }
+    }
+
+    function upgradeSlideToRaw(slide, pswp) {
+      if (!slide?.data || slide.data.rawLoaded || slide.data.rawLoading) return;
+      slide.data.rawLoading = true;
+      updateRawBadge(pswp);
+
+      const rawUrl = slide.data.rawUrl;
+      const preloader = new Image();
+      let applied = false;
+
+      const applyRaw = () => {
+        if (applied) return;
+        applied = true;
+        slide.data.rawLoading = false;
+        slide.data.rawLoaded = true;
+        slide.data.src = rawUrl;
+
+        if (!slide.isDestroyed && slide.content?.element?.tagName === 'IMG') {
+          slide.content.element.src = rawUrl;
+        }
+        updateRawBadge(pswp);
+      };
+
+      preloader.onload = () => {
+        if (preloader.decode) {
+          preloader.decode().then(applyRaw).catch(applyRaw);
+        } else {
+          applyRaw();
+        }
+      };
+
+      preloader.onerror = () => {
+        slide.data.rawLoading = false;
+        updateRawBadge(pswp);
+      };
+
+      preloader.src = rawUrl;
+    }
+
+    // Register minimal custom controls inside PhotoSwipe toolbar
+    lightbox.on('uiRegister', () => {
+      const pswp = lightbox.pswp;
+
+      // 1. Live RAW resolution indicator / manual RAW trigger
+      pswp.ui.registerElement({
+        name: 'raw-badge',
+        order: 7,
+        isButton: true,
+        tagName: 'button',
+        className: 'pswp__raw-badge',
+        onInit: (el, pswpInstance) => {
+          rawBadgeEl = el;
+          updateRawBadge(pswpInstance);
+        },
+        onClick: (e, el, pswpInstance) => {
+          upgradeSlideToRaw(pswpInstance.currSlide, pswpInstance);
+        }
+      });
+
+      // 2. Download original RAW image
+      pswp.ui.registerElement({
+        name: 'download-raw',
+        order: 8,
+        isButton: true,
+        tagName: 'button',
+        className: 'pswp__custom-icon-btn',
+        html: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+        onInit: (el) => {
+          el.title = 'Download Original RAW File';
+        },
+        onClick: async (e, el, pswpInstance) => {
+          const d = pswpInstance.currSlide?.data;
+          if (!d) return;
+          if (d.downloadLocation && accessKey) {
+            fetch(d.downloadLocation, {
+              headers: { Authorization: `Client-ID ${accessKey}`, 'Accept-Version': 'v1' }
+            }).catch(() => {});
+          }
+          try {
+            const res = await fetch(d.rawUrl);
+            const blob = await res.blob();
+            const blobUrl = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = blobUrl;
+            a.download = `unsplash-${d.id}-raw.jpg`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+          } catch {
+            window.open(d.rawUrl, '_blank', 'noopener');
+          }
+        }
+      });
+
+      // 3. Native Browser Fullscreen toggle (hides browser tabs & URL bar)
+      pswp.ui.registerElement({
+        name: 'native-fs',
+        order: 9,
+        isButton: true,
+        tagName: 'button',
+        className: 'pswp__custom-icon-btn',
+        html: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>',
+        onInit: (el) => {
+          el.title = 'Toggle Browser Fullscreen (Shortcut: F)';
+        },
+        onClick: () => toggleNativeFullscreen()
+      });
+    });
+
+    lightbox.on('afterInit', () => {
+      const pswp = lightbox.pswp;
+      updateRawBadge(pswp);
+
+      // Automatically swap in RAW original quality the moment user zooms past fit
+      pswp.on('zoomPanUpdate', ({ slide }) => {
+        if (!slide || slide !== pswp.currSlide) return;
+        const fit = slide.zoomLevels?.fit || 0.1;
+        if (slide.currZoomLevel > fit * 1.08) {
+          upgradeSlideToRaw(slide, pswp);
+        }
+      });
+
+      // Keep background scroll synced & auto-paginate next 30 photos seamlessly
+      pswp.on('change', () => {
+        updateRawBadge(pswp);
+        const thumb = pswp.currSlide?.data?.thumbEl;
+        if (thumb) {
+          thumb.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+        }
+        if (pswp.currIndex >= slides.length - 6 && !isFetching && hasMore) {
+          fetchPhotos(false);
+        }
+      });
+    });
+
+    lightbox.on('close', () => {
+      if (document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      }
+    });
+
+    lightbox.init();
+
+    function toggleNativeFullscreen() {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen?.().catch(() => {});
+      } else {
+        document.exitFullscreen?.().catch(() => {});
+      }
+    }
+
+    // Fetch from Unsplash Official API
+    async function fetchPhotos(reset = false) {
+      if (!accessKey) {
+        openKeyModal();
+        return;
+      }
+      if (isFetching || (!hasMore && !reset)) return;
+
+      if (reset) {
+        page = 1;
+        hasMore = true;
+        seenIds.clear();
+        slides.length = 0;
+        rebuildColumns();
+        errorBox.style.display = 'none';
+        window.scrollTo({ top: 0, behavior: 'instant' });
+      }
+
+      isFetching = true;
+      statusBar.textContent = 'Loading clean photos…';
+
+      try {
+        // Orientation filter requires /search/photos endpoint on Unsplash API
+        const effectiveQuery = query.trim() || (orientation ? 'photography' : '');
+        let url;
+
+        if (effectiveQuery) {
+          const params = new URLSearchParams({
+            query: effectiveQuery,
+            page: String(page),
+            per_page: String(PER_PAGE)
+          });
+          if (orientation) params.set('orientation', orientation);
+          url = `https://api.unsplash.com/search/photos?${params.toString()}`;
+        } else {
+          const params = new URLSearchParams({
+            page: String(page),
+            per_page: String(PER_PAGE)
+          });
+          url = `https://api.unsplash.com/photos?${params.toString()}`;
+        }
+
+        const res = await fetch(url, {
+          headers: {
+            Authorization: `Client-ID ${accessKey}`,
+            'Accept-Version': 'v1'
+          }
+        });
+
+        if (!res.ok) {
+          if (res.status === 401) {
+            throw new Error('Invalid Unsplash Access Key (401). Click "API Key" to double-check your key.');
+          }
+          if (res.status === 403) {
+            throw new Error('Hourly Demo rate limit reached (50 API calls/hour) or forbidden (403). Wait a bit and scroll again.');
+          }
+          throw new Error(`Unsplash API returned HTTP ${res.status}.`);
+        }
+
+        const data = await res.json();
+        const items = Array.isArray(data) ? data : (data.results || []);
+
+        if (items.length === 0) {
+          hasMore = false;
+          statusBar.textContent = slides.length ? 'End of stream.' : 'No photos matched your search.';
+          return;
+        }
+
+        items.forEach((photo) => {
+          if (!photo?.id || seenIds.has(photo.id) || !photo.urls?.raw) return;
+          seenIds.add(photo.id);
+
+          const slideItem = {
+            id: photo.id,
+            msrc: photo.urls.regular,
+            src: withImgParams(photo.urls.raw, 'w=2560&fit=max&q=85&auto=format'),
+            rawUrl: withImgParams(photo.urls.raw, 'q=100'),
+            width: photo.width,
+            height: photo.height,
+            alt: photo.alt_description || photo.description || 'Photo',
+            color: photo.color || '#eaeaea',
+            downloadLocation: photo.links?.download_location || '',
+            rawLoaded: false,
+            rawLoading: false,
+            thumbEl: null
+          };
+
+          const idx = slides.length;
+          slides.push(slideItem);
+          appendCardToShortestCol(slideItem, idx);
+        });
+
+        // Update PhotoSwipe live slide counter if currently open in fullscreen
+        if (lightbox.pswp) {
+          lightbox.pswp.ui?.updateIndexIndicator?.();
+        }
+
+        page += 1;
+        statusBar.textContent = '';
+      } catch (err) {
+        errorBox.textContent = err.message;
+        errorBox.style.display = 'block';
+        statusBar.textContent = '';
+      } finally {
+        isFetching = false;
+      }
+    }
+
+    // Infinite scroll observer on main page
+    window.addEventListener('scroll', () => {
+      if (isFetching || !hasMore || !accessKey) return;
+      const nearBottom = window.innerHeight + window.scrollY >= document.body.offsetHeight - 1400;
+      if (nearBottom) fetchPhotos(false);
+    }, { passive: true });
+
+    // Auto-hide top bar on downward scroll, reveal on upward scroll
+    let lastScrollY = window.scrollY;
+    window.addEventListener('scroll', () => {
+      const currentY = window.scrollY;
+      if (currentY > 120 && currentY > lastScrollY + 8 && document.activeElement !== searchInput) {
+        topbar.classList.add('hidden');
+      } else if (currentY < lastScrollY - 8 || currentY <= 60) {
+        topbar.classList.remove('hidden');
+      }
+      lastScrollY = currentY;
+    }, { passive: true });
+
+    // Reveal topbar if mouse moves to top edge
+    window.addEventListener('mousemove', (e) => {
+      if (e.clientY <= 24) topbar.classList.remove('hidden');
+    }, { passive: true });
+
+    // Rebuild column count cleanly on resize
+    let resizeTimer;
+    window.addEventListener('resize', () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        if (colEls.length !== getColumnCount()) rebuildColumns();
+      }, 180);
+    });
+
+    // Search & Filter Controls
+    function triggerSearch(newQuery, fromPill = false) {
+      query = newQuery.trim();
+      searchInput.value = query;
+      clearSearchBtn.classList.toggle('visible', query.length > 0);
+
+      if (!fromPill) {
+        topicPills.querySelectorAll('.pill').forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.query === query.toLowerCase());
+        });
+      }
+      fetchPhotos(true);
+    }
+
+    searchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        searchInput.blur();
+        triggerSearch(searchInput.value);
+      }
+    });
+
+    searchInput.addEventListener('input', () => {
+      clearSearchBtn.classList.toggle('visible', searchInput.value.length > 0);
+    });
+
+    clearSearchBtn.addEventListener('click', () => triggerSearch(''));
+
+    topicPills.addEventListener('click', (e) => {
+      const btn = e.target.closest('.pill');
+      if (!btn) return;
+      topicPills.querySelectorAll('.pill').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      triggerSearch(btn.dataset.query, true);
+    });
+
+    orientationSelect.addEventListener('change', () => {
+      orientation = orientationSelect.value;
+      fetchPhotos(true);
+    });
+
+    layoutBtn.addEventListener('click', () => {
+      cinemaMode = !cinemaMode;
+      layoutBtn.textContent = cinemaMode ? 'Cinema: On' : 'Cinema: Off';
+      layoutBtn.classList.toggle('active', cinemaMode);
+      rebuildColumns();
+    });
+
+    // Open Fullscreen starting at the first visible photo in the current viewport
+    fullscreenFlowBtn.addEventListener('click', () => {
+      if (!slides.length) return;
+      let startIdx = 0;
+      for (let i = 0; i < slides.length; i++) {
+        const rect = slides[i].thumbEl?.getBoundingClientRect();
+        if (rect && rect.bottom > 80) {
+          startIdx = i;
+          break;
+        }
+      }
+      lightbox.loadAndOpen(startIdx);
+    });
+
+    // Keyboard shortcuts (Grid & Fullscreen)
+    window.addEventListener('keydown', (e) => {
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+      if (e.key === '/' && !lightbox.pswp) {
+        e.preventDefault();
+        topbar.classList.remove('hidden');
+        searchInput.focus();
+        return;
+      }
+
+      if (lightbox.pswp) {
+        const pswp = lightbox.pswp;
+        if (e.key === 'ArrowDown' || e.key === 'PageDown' || e.key === ' ') {
+          e.preventDefault();
+          pswp.next();
+        } else if (e.key === 'ArrowUp' || e.key === 'PageUp') {
+          e.preventDefault();
+          pswp.prev();
+        } else if (e.key === 'f' || e.key === 'F') {
+          e.preventDefault();
+          toggleNativeFullscreen();
+        } else if (e.key === 'r' || e.key === 'R') {
+          e.preventDefault();
+          upgradeSlideToRaw(pswp.currSlide, pswp);
+          pswp.currSlide?.zoomTo(1, { x: window.innerWidth / 2, y: window.innerHeight / 2 }, 300);
+        } else if (e.key === 'h' || e.key === 'H') {
+          e.preventDefault();
+          pswp.element?.classList.toggle('pswp--zen-hidden');
+        }
+      }
+    });
+
+    // Access Key Modal Logic
+    function openKeyModal() {
+      keyInput.value = accessKey;
+      keyModal.classList.add('open');
+      setTimeout(() => keyInput.focus(), 50);
+    }
+
+    function closeKeyModal() {
+      keyModal.classList.remove('open');
+    }
+
+    keyBtn.addEventListener('click', openKeyModal);
+    closeModalBtn.addEventListener('click', closeKeyModal);
+
+    toggleKeyVisBtn.addEventListener('click', () => {
+      const isHidden = keyInput.type === 'password';
+      keyInput.type = isHidden ? 'text' : 'password';
+      toggleKeyVisBtn.textContent = isHidden ? 'Hide' : 'Show';
+    });
+
+    saveKeyBtn.addEventListener('click', () => {
+      // Strip accidental 'Client-ID ' prefix if pasted directly from docs
+      const cleaned = keyInput.value.trim().replace(/^Client-ID\s+/i, '');
+      if (!cleaned) return;
+      accessKey = cleaned;
+      localStorage.setItem(STORAGE_KEY, accessKey);
+      closeKeyModal();
+      fetchPhotos(true);
+    });
+
+    keyInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') saveKeyBtn.click();
+    });
+
+    // Initial boot
+    rebuildColumns();
+    if (accessKey) {
+      fetchPhotos(true);
+    } else {
+      openKeyModal();
+    }
+  </script>
+</body>
+</html>
