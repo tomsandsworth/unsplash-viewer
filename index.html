@@ -2,10 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="color-scheme" content="light" />
-  <title>Zen Photo Stream — Unsplash + PhotoSwipe v5</title>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/photoswipe@5.4.4/dist/photoswipe.css" />
+  <title>Zen Photo Stream</title>
   <style>
     :root {
       --bg: #fafafa;
@@ -16,6 +15,7 @@
       --accent: #111113;
       --accent-fg: #ffffff;
       --gap: 10px;
+      --topbar-h: 58px;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -27,6 +27,19 @@
       min-height: 100vh;
       overscroll-behavior-y: none;
       -webkit-font-smoothing: antialiased;
+    }
+
+    /* Eliminate any subpixel right-edge light bleed while dark viewer is open */
+    html.viewer-active,
+    html.viewer-active body {
+      overflow: hidden;
+      background: #000000;
+    }
+
+    /* Keep homescreen light even when browser fullscreen is active */
+    html:fullscreen:not(.viewer-active),
+    html:fullscreen:not(.viewer-active) body {
+      background: var(--bg);
     }
 
     /* Auto-hiding minimal top bar */
@@ -55,8 +68,8 @@
 
     .search-wrap {
       position: relative;
-      flex: 1;
-      max-width: 360px;
+      flex: 0 1 320px;
+      min-width: 180px;
       display: flex;
       align-items: center;
     }
@@ -103,7 +116,9 @@
       display: flex;
       align-items: center;
       gap: 6px;
+      min-width: 0;
       overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
       scrollbar-width: none;
     }
     .pills::-webkit-scrollbar { display: none; }
@@ -118,6 +133,7 @@
       font-weight: 500;
       cursor: pointer;
       white-space: nowrap;
+      flex-shrink: 0;
       transition: all 0.15s ease;
     }
 
@@ -137,6 +153,7 @@
       outline: none;
       appearance: none;
       padding-right: 12px;
+      text-align: center;
     }
 
     .select-ctrl option {
@@ -160,7 +177,7 @@
 
     /* Main gallery container — zero overlays on photos */
     main {
-      padding: 64px var(--gap) 48px;
+      padding: calc(var(--topbar-h) + var(--gap)) var(--gap) 48px;
       max-width: 100%;
     }
 
@@ -232,7 +249,7 @@
     .modal-backdrop {
       position: fixed;
       inset: 0;
-      z-index: 200;
+      z-index: 250;
       background: rgba(15, 15, 18, 0.42);
       backdrop-filter: blur(10px);
       -webkit-backdrop-filter: blur(10px);
@@ -300,34 +317,119 @@
       gap: 8px;
     }
 
-    /* PhotoSwipe v5 Light Theme & Zen mode */
-    .pswp {
-      --pswp-bg: #f8f8fa;
-      --pswp-icon-color: #18181b;
-      --pswp-icon-color-secondary: rgba(255, 255, 255, 0.9);
+    /* =========================================================
+       Vertical TikTok-Style Full-Bleed Black Photo Viewer
+       ========================================================= */
+    .viewer {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      width: 100%;
+      height: 100vh;
+      height: 100dvh;
+      z-index: 180;
+      background: #000000;
+      display: none;
+      overflow: hidden;
     }
 
-    .pswp__counter {
-      color: #18181b;
-      text-shadow: 0 1px 2px rgba(255, 255, 255, 0.9);
+    .viewer.open {
+      display: block;
+    }
+
+    .viewer-track {
+      width: 100%;
+      height: 100%;
+      overflow-y: scroll;
+      overflow-x: hidden;
+      scroll-snap-type: y mandatory;
+      overscroll-behavior-y: contain;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+      touch-action: pan-y;
+    }
+
+    .viewer-track::-webkit-scrollbar {
+      display: none;
+      width: 0;
+      height: 0;
+    }
+
+    .viewer-track.is-zoomed {
+      overflow-y: hidden;
+      touch-action: none;
+    }
+
+    .viewer-slide {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      scroll-snap-align: start;
+      scroll-snap-stop: always;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #000000;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    .slide-img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+      transform-origin: center center;
+      will-change: transform;
+      user-select: none;
+      -webkit-user-drag: none;
+      pointer-events: none;
+    }
+
+    /* Viewer Controls Overlay — Hidden by Default */
+    .viewer-ui {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 195;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 16px;
+      background: linear-gradient(to bottom, rgba(0, 0, 0, 0.72), rgba(0, 0, 0, 0));
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+
+    .viewer.controls-hidden .viewer-ui {
+      opacity: 0;
+      transform: translateY(-8px);
+      pointer-events: none;
+    }
+
+    .viewer-counter {
+      color: rgba(255, 255, 255, 0.88);
+      font-size: 13px;
       font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      padding: 0 6px;
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
     }
 
-    .pswp--zen-hidden .pswp__top-bar,
-    .pswp--zen-hidden .pswp__button--arrow {
-      opacity: 0 !important;
-      pointer-events: none !important;
+    .viewer-spacer {
+      flex: 1;
     }
 
-    .pswp__raw-badge {
-      height: 30px;
-      margin-top: 15px;
-      margin-right: 8px;
-      padding: 0 10px;
+    .viewer-raw-badge {
+      height: 32px;
+      padding: 0 12px;
       border-radius: 999px;
-      background: rgba(255, 255, 255, 0.84);
-      border: 1px solid rgba(0, 0, 0, 0.12);
-      color: #27272a;
+      background: rgba(24, 24, 27, 0.75);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: #f4f4f5;
       font-size: 11.5px;
       font-weight: 500;
       letter-spacing: 0.02em;
@@ -335,48 +437,93 @@
       align-items: center;
       gap: 6px;
       cursor: pointer;
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
       transition: background 0.15s, border-color 0.15s;
     }
 
-    .pswp__raw-badge:hover {
-      background: #ffffff;
-      border-color: rgba(0, 0, 0, 0.24);
+    .viewer-raw-badge:hover {
+      background: rgba(39, 39, 42, 0.9);
+      border-color: rgba(255, 255, 255, 0.35);
     }
 
-    .pswp__raw-badge.is-raw {
-      background: rgba(22, 163, 74, 0.14);
-      border-color: rgba(22, 163, 74, 0.4);
-      color: #15803d;
+    .viewer-raw-badge.is-raw {
+      background: rgba(22, 163, 74, 0.28);
+      border-color: rgba(74, 222, 128, 0.55);
+      color: #dcfce7;
     }
 
-    .pswp__raw-badge.is-loading {
-      background: rgba(202, 138, 4, 0.14);
-      border-color: rgba(202, 138, 4, 0.4);
-      color: #a16207;
+    .viewer-raw-badge.is-loading {
+      background: rgba(202, 138, 4, 0.28);
+      border-color: rgba(250, 204, 21, 0.55);
+      color: #fef9c3;
     }
 
-    .pswp__custom-icon-btn {
-      width: 44px;
-      height: 60px;
-      background: none;
-      border: none;
-      color: #18181b;
-      filter: drop-shadow(0 1px 2px rgba(255, 255, 255, 0.85));
+    .viewer-icon-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 999px;
+      background: rgba(24, 24, 27, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: #ffffff;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      opacity: 0.82;
-      transition: opacity 0.15s;
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      transition: background 0.15s, border-color 0.15s;
     }
-    .pswp__custom-icon-btn:hover { opacity: 1; }
 
-    @media (max-width: 820px) {
-      .pills { display: none; }
-      .spacer { display: none; }
+    .viewer-icon-btn:hover {
+      background: rgba(50, 50, 56, 0.9);
+      border-color: rgba(255, 255, 255, 0.35);
+    }
+
+    /* Responsive Tablet & Mobile Layout — Category Pills Always Visible & Scrollable */
+    @media (max-width: 960px) {
+      .topbar {
+        flex-wrap: wrap;
+        gap: 8px;
+        padding: 10px 12px;
+      }
+
+      .spacer {
+        display: none;
+      }
+
+      .search-wrap {
+        flex: 1 1 200px;
+        max-width: none;
+      }
+
+      .pills {
+        order: 10;
+        flex: 1 0 100%;
+        width: 100%;
+        padding-bottom: 2px;
+      }
+    }
+
+    @media (max-width: 560px) {
+      .topbar {
+        gap: 6px;
+        padding: 8px 10px;
+      }
+
+      .search-wrap {
+        flex: 1 0 100%;
+      }
+
+      .select-ctrl,
+      #layoutBtn,
+      #fullscreenBtn,
+      #keyBtn {
+        flex: 1 1 0;
+        padding: 6px 8px;
+        font-size: 12px;
+        text-align: center;
+      }
     }
   </style>
 </head>
@@ -413,7 +560,7 @@
     <div class="spacer"></div>
 
     <button class="btn" id="layoutBtn" title="Switch between Multi-Column Grid and Single-Column Scroll">Cinema: Off</button>
-    <button class="btn btn-primary" id="fullscreenFlowBtn" title="Open Fullscreen Viewer">Fullscreen</button>
+    <button class="btn" id="fullscreenBtn" title="Toggle Persistent Browser Fullscreen (Shortcut: F)">Fullscreen: Off</button>
     <button class="btn" id="keyBtn" title="Configure Unsplash Access Key">API Key</button>
   </header>
 
@@ -422,6 +569,41 @@
     <div id="masonry" class="masonry"></div>
     <div id="statusBar" class="status-bar"></div>
   </main>
+
+  <!-- Vertical TikTok-Style Photo Viewer -->
+  <div class="viewer controls-hidden" id="viewer" aria-hidden="true">
+    <div class="viewer-ui" id="viewerUi">
+      <button class="viewer-icon-btn" id="viewerCloseBtn" title="Back to Grid (keeps Fullscreen · Shortcut: Backspace)">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="15 18 9 12 15 6"></polyline>
+        </svg>
+      </button>
+      <span class="viewer-counter" id="viewerCounter">1 / 1</span>
+
+      <div class="viewer-spacer"></div>
+
+      <button class="viewer-raw-badge" id="viewerRawBadge" type="button">2.5K · RAW</button>
+
+      <button class="viewer-icon-btn" id="viewerDownloadBtn" type="button" title="Download Original RAW File">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="7 10 12 15 17 10"/>
+          <line x1="12" y1="15" x2="12" y2="3"/>
+        </svg>
+      </button>
+
+      <button class="viewer-icon-btn" id="viewerFsBtn" type="button" title="Toggle Browser Fullscreen (Shortcut: F)">
+        <svg id="viewerFsIcon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="15 3 21 3 21 9"/>
+          <polyline points="9 21 3 21 3 15"/>
+          <line x1="21" y1="3" x2="14" y2="10"/>
+          <line x1="3" y1="21" x2="10" y2="14"/>
+        </svg>
+      </button>
+    </div>
+
+    <div class="viewer-track" id="viewerTrack"></div>
+  </div>
 
   <!-- Access Key Setup Modal -->
   <div class="modal-backdrop" id="keyModal">
@@ -447,9 +629,6 @@
   </div>
 
   <script type="module">
-    import PhotoSwipeLightbox from 'https://cdn.jsdelivr.net/npm/photoswipe@5.4.4/dist/photoswipe-lightbox.esm.min.js';
-    import PhotoSwipe from 'https://cdn.jsdelivr.net/npm/photoswipe@5.4.4/dist/photoswipe.esm.min.js';
-
     const STORAGE_KEY = 'unsplash_zen_access_key';
     const PER_PAGE = 30;
 
@@ -462,9 +641,16 @@
     let hasMore = true;
     let cinemaMode = false;
     let seenIds = new Set();
-    let slides = []; // Shared directly as PhotoSwipe dataSource
+    let slides = [];
     let colEls = [];
     let colHeights = [];
+
+    // Viewer State
+    let viewerOpen = false;
+    let currIndex = 0;
+    let zoomScale = 1;
+    let panX = 0;
+    let panY = 0;
 
     // DOM References
     const topbar = document.getElementById('topbar');
@@ -473,16 +659,35 @@
     const topicPills = document.getElementById('topicPills');
     const orientationSelect = document.getElementById('orientationSelect');
     const layoutBtn = document.getElementById('layoutBtn');
-    const fullscreenFlowBtn = document.getElementById('fullscreenFlowBtn');
+    const fullscreenBtn = document.getElementById('fullscreenBtn');
     const keyBtn = document.getElementById('keyBtn');
     const masonryEl = document.getElementById('masonry');
     const statusBar = document.getElementById('statusBar');
     const errorBox = document.getElementById('errorBox');
+
+    const viewer = document.getElementById('viewer');
+    const viewerUi = document.getElementById('viewerUi');
+    const viewerTrack = document.getElementById('viewerTrack');
+    const viewerCloseBtn = document.getElementById('viewerCloseBtn');
+    const viewerCounter = document.getElementById('viewerCounter');
+    const viewerRawBadge = document.getElementById('viewerRawBadge');
+    const viewerDownloadBtn = document.getElementById('viewerDownloadBtn');
+    const viewerFsBtn = document.getElementById('viewerFsBtn');
+    const viewerFsIcon = document.getElementById('viewerFsIcon');
+
     const keyModal = document.getElementById('keyModal');
     const keyInput = document.getElementById('keyInput');
     const toggleKeyVisBtn = document.getElementById('toggleKeyVisBtn');
     const closeModalBtn = document.getElementById('closeModalBtn');
     const saveKeyBtn = document.getElementById('saveKeyBtn');
+
+    // Keep main top padding synced to dynamic mobile/desktop topbar height
+    const topbarObserver = new ResizeObserver(() => {
+      if (topbar.offsetHeight > 0) {
+        document.documentElement.style.setProperty('--topbar-h', `${topbar.offsetHeight}px`);
+      }
+    });
+    topbarObserver.observe(topbar);
 
     function withImgParams(baseUrl, params) {
       const sep = baseUrl.includes('?') ? '&' : '?';
@@ -493,13 +698,56 @@
       return ((w * h) / 1_000_000).toFixed(1) + ' MP';
     }
 
-    // Build responsive masonry columns without reflow jumps on infinite scroll
+    // Persistent Native Browser Fullscreen Helpers
+    function isNativeFullscreen() {
+      return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+    }
+
+    function toggleNativeFullscreen() {
+      const docEl = document.documentElement;
+      if (!isNativeFullscreen()) {
+        if (docEl.requestFullscreen) {
+          docEl.requestFullscreen().catch(() => {});
+        } else if (docEl.webkitRequestFullscreen) {
+          docEl.webkitRequestFullscreen();
+        }
+      } else {
+        if (document.exitFullscreen) {
+          document.exitFullscreen().catch(() => {});
+        } else if (document.webkitExitFullscreen) {
+          document.webkitExitFullscreen();
+        }
+      }
+    }
+
+    function syncFullscreenButtons() {
+      const fs = isNativeFullscreen();
+      fullscreenBtn.textContent = fs ? 'Fullscreen: On' : 'Fullscreen: Off';
+      fullscreenBtn.classList.toggle('active', fs);
+
+      viewerFsIcon.innerHTML = fs
+        ? '<polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/>'
+        : '<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>';
+
+      // Keep active vertical slide snapped cleanly when viewport height changes
+      if (viewerOpen && viewerTrack.clientHeight > 0) {
+        viewerTrack.scrollTo({
+          top: currIndex * viewerTrack.clientHeight,
+          behavior: 'instant'
+        });
+      }
+    }
+
+    document.addEventListener('fullscreenchange', syncFullscreenButtons);
+    document.addEventListener('webkitfullscreenchange', syncFullscreenButtons);
+
+    // Responsive Masonry Columns
     function getColumnCount() {
       if (cinemaMode) return 1;
       const w = window.innerWidth;
       if (w >= 1800) return 4;
       if (w >= 1100) return 3;
-      if (w >= 640) return 2;
+      if (w >= 360) return 2;
       return 1;
     }
 
@@ -541,74 +789,102 @@
       img.onload = () => img.classList.add('loaded');
 
       card.appendChild(img);
-      card.addEventListener('click', () => lightbox.loadAndOpen(index));
+      card.addEventListener('click', () => openViewer(index));
 
       item.thumbEl = img;
       colEls[shortestIdx].appendChild(card);
       colHeights[shortestIdx] += item.height / item.width;
     }
 
-    // PhotoSwipe v5 Initialization
-    const lightbox = new PhotoSwipeLightbox({
-      dataSource: slides,
-      pswpModule: PhotoSwipe,
-      bgOpacity: 1,
-      spacing: 0.05,
-      loop: false,
-      wheelToZoom: true,
-      pinchToClose: true,
-      closeOnVerticalDrag: true,
-      preload: [1, 2],
-      initialZoomLevel: 'fit',
-      secondaryZoomLevel: (zoomLevel) => Math.max(1, zoomLevel.fit * 2),
-      maxZoomLevel: (zoomLevel) => Math.max(2.5, zoomLevel.fit * 4),
-    });
+    /* =========================================================
+       Vertical TikTok-Style Viewer Logic + Progressive RAW + Zoom
+       ========================================================= */
+    function appendSlideToViewerTrack(index) {
+      const slideEl = document.createElement('div');
+      slideEl.className = 'viewer-slide';
+      slideEl.dataset.index = String(index);
+      viewerTrack.appendChild(slideEl);
+      slides[index].slideEl = slideEl;
+    }
 
-    // Smooth zoom animation back and forth to grid thumbnail
-    lightbox.addFilter('thumbEl', (thumbEl, data) => data.thumbEl || thumbEl);
+    function hydrateWindowAround(centerIdx) {
+      const minIdx = Math.max(0, centerIdx - 2);
+      const maxIdx = Math.min(slides.length - 1, centerIdx + 3);
 
-    let rawBadgeEl = null;
+      for (let i = 0; i < slides.length; i++) {
+        const item = slides[i];
+        const slideEl = item.slideEl;
+        if (!slideEl) continue;
 
-    function updateRawBadge(pswp) {
-      if (!rawBadgeEl || !pswp?.currSlide?.data) return;
-      const d = pswp.currSlide.data;
-      const mp = formatMegapixels(d.width, d.height);
-      rawBadgeEl.classList.remove('is-raw', 'is-loading');
+        if (i >= minIdx && i <= maxIdx) {
+          let img = slideEl.querySelector('.slide-img');
+          if (!img) {
+            img = document.createElement('img');
+            img.className = 'slide-img';
+            img.alt = item.alt;
+            img.decoding = 'async';
+            img.src = item.rawLoaded ? item.rawUrl : (item.hdLoaded ? item.src : item.msrc);
+            slideEl.appendChild(img);
+          }
 
-      if (d.rawLoaded) {
-        rawBadgeEl.classList.add('is-raw');
-        rawBadgeEl.textContent = `RAW ${d.width}×${d.height} (${mp})`;
-        rawBadgeEl.title = 'Viewing untouched 100% original camera resolution';
-      } else if (d.rawLoading) {
-        rawBadgeEl.classList.add('is-loading');
-        rawBadgeEl.textContent = `Loading RAW ${mp}…`;
-        rawBadgeEl.title = 'Decoding uncompressed original image';
-      } else {
-        rawBadgeEl.textContent = `2.5K · Zoom or click for RAW (${mp})`;
-        rawBadgeEl.title = 'Zoom in or click here to swap to original RAW file (Shortcut: R)';
+          // Upgrade cached thumbnail to 2.5K seamlessly in background
+          if (!item.hdLoaded && !item.hdLoading && !item.rawLoaded) {
+            item.hdLoading = true;
+            const hdPreloader = new Image();
+            hdPreloader.onload = () => {
+              item.hdLoading = false;
+              item.hdLoaded = true;
+              const liveImg = item.slideEl?.querySelector('.slide-img');
+              if (liveImg && !item.rawLoaded) {
+                liveImg.src = item.src;
+              }
+            };
+            hdPreloader.onerror = () => { item.hdLoading = false; };
+            hdPreloader.src = item.src;
+          }
+        } else if (Math.abs(i - centerIdx) > 5 && slideEl.firstChild) {
+          // Release off-screen GPU textures on long vertical sessions
+          slideEl.innerHTML = '';
+        }
       }
     }
 
-    function upgradeSlideToRaw(slide, pswp) {
-      if (!slide?.data || slide.data.rawLoaded || slide.data.rawLoading) return;
-      slide.data.rawLoading = true;
-      updateRawBadge(pswp);
+    function updateViewerHud() {
+      const item = slides[currIndex];
+      if (!item) return;
 
-      const rawUrl = slide.data.rawUrl;
+      viewerCounter.textContent = `${currIndex + 1} / ${slides.length}`;
+      const mp = formatMegapixels(item.width, item.height);
+      viewerRawBadge.classList.remove('is-raw', 'is-loading');
+
+      if (item.rawLoaded) {
+        viewerRawBadge.classList.add('is-raw');
+        viewerRawBadge.textContent = `RAW ${item.width}×${item.height} (${mp})`;
+        viewerRawBadge.title = 'Viewing untouched 100% original camera resolution';
+      } else if (item.rawLoading) {
+        viewerRawBadge.classList.add('is-loading');
+        viewerRawBadge.textContent = `Loading RAW ${mp}…`;
+        viewerRawBadge.title = 'Decoding uncompressed original image';
+      } else {
+        viewerRawBadge.textContent = `2.5K · Zoom or click for RAW (${mp})`;
+        viewerRawBadge.title = 'Zoom in or click here to swap to original RAW file (Shortcut: R)';
+      }
+    }
+
+    function upgradeCurrentToRaw(idx = currIndex) {
+      const item = slides[idx];
+      if (!item || item.rawLoaded || item.rawLoading) return;
+
+      item.rawLoading = true;
+      if (idx === currIndex) updateViewerHud();
+
       const preloader = new Image();
-      let applied = false;
-
       const applyRaw = () => {
-        if (applied) return;
-        applied = true;
-        slide.data.rawLoading = false;
-        slide.data.rawLoaded = true;
-        slide.data.src = rawUrl;
-
-        if (!slide.isDestroyed && slide.content?.element?.tagName === 'IMG') {
-          slide.content.element.src = rawUrl;
-        }
-        updateRawBadge(pswp);
+        item.rawLoading = false;
+        item.rawLoaded = true;
+        const img = item.slideEl?.querySelector('.slide-img');
+        if (img) img.src = item.rawUrl;
+        if (idx === currIndex) updateViewerHud();
       };
 
       preloader.onload = () => {
@@ -618,127 +894,358 @@
           applyRaw();
         }
       };
-
       preloader.onerror = () => {
-        slide.data.rawLoading = false;
-        updateRawBadge(pswp);
+        item.rawLoading = false;
+        if (idx === currIndex) updateViewerHud();
       };
-
-      preloader.src = rawUrl;
+      preloader.src = item.rawUrl;
     }
 
-    // Register minimal custom controls inside PhotoSwipe toolbar
-    lightbox.on('uiRegister', () => {
-      const pswp = lightbox.pswp;
+    function getActiveSlideImg() {
+      return slides[currIndex]?.slideEl?.querySelector('.slide-img') || null;
+    }
 
-      // 1. Live RAW resolution indicator / manual RAW trigger
-      pswp.ui.registerElement({
-        name: 'raw-badge',
-        order: 7,
-        isButton: true,
-        tagName: 'button',
-        className: 'pswp__raw-badge',
-        onInit: (el, pswpInstance) => {
-          rawBadgeEl = el;
-          updateRawBadge(pswpInstance);
-        },
-        onClick: (e, el, pswpInstance) => {
-          upgradeSlideToRaw(pswpInstance.currSlide, pswpInstance);
+    function clampPan() {
+      const item = slides[currIndex];
+      if (!item || zoomScale <= 1.01) {
+        panX = 0;
+        panY = 0;
+        return;
+      }
+      const vw = viewerTrack.clientWidth;
+      const vh = viewerTrack.clientHeight;
+      const fitRatio = Math.min(vw / item.width, vh / item.height);
+      const baseW = item.width * fitRatio;
+      const baseH = item.height * fitRatio;
+
+      const maxX = Math.max(0, (baseW * zoomScale - vw) / 2);
+      const maxY = Math.max(0, (baseH * zoomScale - vh) / 2);
+      panX = Math.min(maxX, Math.max(-maxX, panX));
+      panY = Math.min(maxY, Math.max(-maxY, panY));
+    }
+
+    function applyZoomTransform(animate = false) {
+      const img = getActiveSlideImg();
+      if (!img) return;
+      clampPan();
+      img.style.transition = animate ? 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)' : 'none';
+      img.style.transform = zoomScale > 1.005
+        ? `translate3d(${panX}px, ${panY}px, 0) scale(${zoomScale})`
+        : 'translate3d(0, 0, 0) scale(1)';
+
+      viewerTrack.classList.toggle('is-zoomed', zoomScale > 1.01);
+      if (zoomScale > 1.08) {
+        upgradeCurrentToRaw(currIndex);
+      }
+    }
+
+    function resetZoom(animate = false) {
+      zoomScale = 1;
+      panX = 0;
+      panY = 0;
+      viewerTrack.classList.remove('is-zoomed');
+      slides.forEach((s) => {
+        const img = s.slideEl?.querySelector('.slide-img');
+        if (img) {
+          img.style.transition = animate ? 'transform 0.2s ease' : 'none';
+          img.style.transform = 'translate3d(0, 0, 0) scale(1)';
         }
       });
+    }
 
-      // 2. Download original RAW image
-      pswp.ui.registerElement({
-        name: 'download-raw',
-        order: 8,
-        isButton: true,
-        tagName: 'button',
-        className: 'pswp__custom-icon-btn',
-        html: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
-        onInit: (el) => {
-          el.title = 'Download Original RAW File';
-        },
-        onClick: async (e, el, pswpInstance) => {
-          const d = pswpInstance.currSlide?.data;
-          if (!d) return;
-          if (d.downloadLocation && accessKey) {
-            fetch(d.downloadLocation, {
-              headers: { Authorization: `Client-ID ${accessKey}`, 'Accept-Version': 'v1' }
-            }).catch(() => {});
-          }
-          try {
-            const res = await fetch(d.rawUrl);
-            const blob = await res.blob();
-            const blobUrl = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = blobUrl;
-            a.download = `unsplash-${d.id}-raw.jpg`;
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
-            setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
-          } catch {
-            window.open(d.rawUrl, '_blank', 'noopener');
-          }
-        }
+    function setZoomAtPoint(targetScale, clientX, clientY, animate = true) {
+      const clamped = Math.min(4, Math.max(1, targetScale));
+      const rect = viewerTrack.getBoundingClientRect();
+      const cx = clientX - (rect.left + rect.width / 2);
+      const cy = clientY - (rect.top + rect.height / 2);
+
+      if (clamped <= 1.01) {
+        zoomScale = 1;
+        panX = 0;
+        panY = 0;
+      } else {
+        const ratio = clamped / zoomScale;
+        panX = cx - (cx - panX) * ratio;
+        panY = cy - (cy - panY) * ratio;
+        zoomScale = clamped;
+      }
+      applyZoomTransform(animate);
+    }
+
+    function openViewer(index) {
+      if (!slides.length) return;
+      currIndex = Math.max(0, Math.min(slides.length - 1, index));
+      viewerOpen = true;
+
+      // Always hide controls by default when opening a photo
+      viewer.classList.add('controls-hidden');
+      viewer.classList.add('open');
+      viewer.setAttribute('aria-hidden', 'false');
+      document.documentElement.classList.add('viewer-active');
+
+      resetZoom(false);
+      hydrateWindowAround(currIndex);
+      updateViewerHud();
+
+      requestAnimationFrame(() => {
+        viewerTrack.scrollTo({
+          top: currIndex * viewerTrack.clientHeight,
+          behavior: 'instant'
+        });
       });
+    }
 
-      // 3. Native Browser Fullscreen toggle (hides browser tabs & URL bar)
-      pswp.ui.registerElement({
-        name: 'native-fs',
-        order: 9,
-        isButton: true,
-        tagName: 'button',
-        className: 'pswp__custom-icon-btn',
-        html: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>',
-        onInit: (el) => {
-          el.title = 'Toggle Browser Fullscreen (Shortcut: F)';
-        },
-        onClick: () => toggleNativeFullscreen()
+    function closeViewer() {
+      if (!viewerOpen) return;
+      viewerOpen = false;
+      resetZoom(false);
+
+      viewer.classList.remove('open');
+      viewer.setAttribute('aria-hidden', 'true');
+      document.documentElement.classList.remove('viewer-active');
+
+      // Sync homescreen scroll position to the last viewed photo (fullscreen persists untouched)
+      const thumb = slides[currIndex]?.thumbEl;
+      if (thumb) {
+        thumb.scrollIntoView({ block: 'center', behavior: 'instant' });
+      }
+    }
+
+    function goToSlide(targetIdx, smooth = true) {
+      if (!viewerOpen || !slides.length) return;
+      const nextIdx = Math.max(0, Math.min(slides.length - 1, targetIdx));
+      if (zoomScale > 1.01) resetZoom(false);
+      hydrateWindowAround(nextIdx);
+      viewerTrack.scrollTo({
+        top: nextIdx * viewerTrack.clientHeight,
+        behavior: smooth ? 'smooth' : 'instant'
       });
-    });
+    }
 
-    lightbox.on('afterInit', () => {
-      const pswp = lightbox.pswp;
-      updateRawBadge(pswp);
+    // Track current slide during vertical TikTok scroll & auto-paginate
+    viewerTrack.addEventListener('scroll', () => {
+      if (!viewerOpen || viewerTrack.clientHeight === 0) return;
+      const newIdx = Math.round(viewerTrack.scrollTop / viewerTrack.clientHeight);
+      if (newIdx !== currIndex && newIdx >= 0 && newIdx < slides.length) {
+        resetZoom(false);
+        currIndex = newIdx;
+        hydrateWindowAround(currIndex);
+        updateViewerHud();
 
-      // Automatically swap in RAW original quality the moment user zooms past fit
-      pswp.on('zoomPanUpdate', ({ slide }) => {
-        if (!slide || slide !== pswp.currSlide) return;
-        const fit = slide.zoomLevels?.fit || 0.1;
-        if (slide.currZoomLevel > fit * 1.08) {
-          upgradeSlideToRaw(slide, pswp);
-        }
-      });
-
-      // Keep background scroll synced & auto-paginate next 30 photos seamlessly
-      pswp.on('change', () => {
-        updateRawBadge(pswp);
-        const thumb = pswp.currSlide?.data?.thumbEl;
-        if (thumb) {
-          thumb.scrollIntoView({ block: 'nearest', behavior: 'instant' });
-        }
-        if (pswp.currIndex >= slides.length - 6 && !isFetching && hasMore) {
+        if (currIndex >= slides.length - 6 && !isFetching && hasMore) {
           fetchPhotos(false);
         }
-      });
-    });
+      }
+    }, { passive: true });
 
-    lightbox.on('close', () => {
-      if (document.fullscreenElement) {
-        document.exitFullscreen().catch(() => {});
+    // Keep slide snapped accurately on window resize / mobile orientation rotation
+    const viewerResizeObserver = new ResizeObserver(() => {
+      if (viewerOpen && viewerTrack.clientHeight > 0) {
+        viewerTrack.scrollTo({
+          top: currIndex * viewerTrack.clientHeight,
+          behavior: 'instant'
+        });
+      }
+    });
+    viewerResizeObserver.observe(viewerTrack);
+
+    // Desktop mouse wheel: 1 discrete wheel notch = 1 vertical slide; Ctrl/Meta + wheel = zoom
+    let wheelStepLockedUntil = 0;
+    let recentFineWheelTime = 0;
+
+    viewerTrack.addEventListener('wheel', (e) => {
+      if (!viewerOpen) return;
+
+      if (e.ctrlKey || e.metaKey || zoomScale > 1.01) {
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.14 : 0.88;
+        setZoomAtPoint(zoomScale * factor, e.clientX, e.clientY, false);
+        return;
+      }
+
+      const now = performance.now();
+      const absY = Math.abs(e.deltaY);
+      const isTrackpad = e.deltaMode === 0 && (absY < 48 || !Number.isInteger(e.deltaY) || Math.abs(e.deltaX) > 0);
+
+      if (isTrackpad) {
+        recentFineWheelTime = now;
+        return; // Let native CSS scroll-snap handle smooth trackpad inertia
+      }
+
+      if (now - recentFineWheelTime < 320) return;
+
+      // Discrete physical mouse wheel notch -> step cleanly 1 vertical slide
+      e.preventDefault();
+      if (now < wheelStepLockedUntil || absY < 8) return;
+      wheelStepLockedUntil = now + 260;
+      goToSlide(currIndex + (e.deltaY > 0 ? 1 : -1), true);
+    }, { passive: false });
+
+    // Tap (toggle controls), Double-Tap (zoom), Drag Pan (when zoomed), and Pinch Zoom
+    let tapTimer = null;
+    let lastTapTime = 0;
+    let lastTapX = 0;
+    let lastTapY = 0;
+    let pointerDownInfo = null;
+    let isDraggingPan = false;
+    let dragStartX = 0;
+    let dragStartY = 0;
+    let startPanX = 0;
+    let startPanY = 0;
+
+    viewerUi.addEventListener('click', (e) => e.stopPropagation());
+    viewerUi.addEventListener('pointerdown', (e) => e.stopPropagation());
+
+    viewerTrack.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'touch') return; // Handled via touch events below for multi-touch support
+      if (e.button !== 0) return;
+
+      pointerDownInfo = { x: e.clientX, y: e.clientY, t: performance.now() };
+      if (zoomScale > 1.01) {
+        isDraggingPan = true;
+        dragStartX = e.clientX;
+        dragStartY = e.clientY;
+        startPanX = panX;
+        startPanY = panY;
+        viewerTrack.setPointerCapture?.(e.pointerId);
       }
     });
 
-    lightbox.init();
+    viewerTrack.addEventListener('pointermove', (e) => {
+      if (!isDraggingPan || e.pointerType === 'touch') return;
+      panX = startPanX + (e.clientX - dragStartX);
+      panY = startPanY + (e.clientY - dragStartY);
+      applyZoomTransform(false);
+    });
 
-    function toggleNativeFullscreen() {
-      if (!document.fullscreenElement) {
-        document.documentElement.requestFullscreen?.().catch(() => {});
+    viewerTrack.addEventListener('pointerup', (e) => {
+      if (e.pointerType === 'touch') return;
+      if (isDraggingPan) {
+        isDraggingPan = false;
+        viewerTrack.releasePointerCapture?.(e.pointerId);
+      }
+      if (!pointerDownInfo) return;
+      const dist = Math.hypot(e.clientX - pointerDownInfo.x, e.clientY - pointerDownInfo.y);
+      const dt = performance.now() - pointerDownInfo.t;
+      pointerDownInfo = null;
+
+      if (dist <= 8 && dt < 350) {
+        handleCleanTap(e.clientX, e.clientY);
+      }
+    });
+
+    // Touch handling: native 1-finger vertical TikTok scroll when 1x; pinch & pan when 2 fingers / zoomed
+    let touchStartSingle = null;
+    let pinchStartDist = 0;
+    let pinchStartScale = 1;
+    let touchMoved = false;
+
+    viewerTrack.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 2) {
+        e.preventDefault();
+        clearTimeout(tapTimer);
+        touchStartSingle = null;
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        pinchStartDist = Math.hypot(dx, dy);
+        pinchStartScale = zoomScale;
+      } else if (e.touches.length === 1) {
+        const t = e.touches[0];
+        touchMoved = false;
+        touchStartSingle = { x: t.clientX, y: t.clientY, time: performance.now() };
+        if (zoomScale > 1.01) {
+          dragStartX = t.clientX;
+          dragStartY = t.clientY;
+          startPanX = panX;
+          startPanY = panY;
+        }
+      }
+    }, { passive: false });
+
+    viewerTrack.addEventListener('touchmove', (e) => {
+      if (e.touches.length === 2 && pinchStartDist > 0) {
+        e.preventDefault();
+        touchMoved = true;
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        const dist = Math.hypot(dx, dy);
+        setZoomAtPoint(pinchStartScale * (dist / pinchStartDist), midX, midY, false);
+      } else if (e.touches.length === 1) {
+        const t = e.touches[0];
+        if (touchStartSingle && Math.hypot(t.clientX - touchStartSingle.x, t.clientY - touchStartSingle.y) > 10) {
+          touchMoved = true;
+        }
+        if (zoomScale > 1.01) {
+          e.preventDefault();
+          panX = startPanX + (t.clientX - dragStartX);
+          panY = startPanY + (t.clientY - dragStartY);
+          applyZoomTransform(false);
+        }
+      }
+    }, { passive: false });
+
+    viewerTrack.addEventListener('touchend', (e) => {
+      if (e.touches.length < 2) {
+        pinchStartDist = 0;
+      }
+      if (e.touches.length === 0 && touchStartSingle && !touchMoved) {
+        const dt = performance.now() - touchStartSingle.time;
+        if (dt < 350) {
+          handleCleanTap(touchStartSingle.x, touchStartSingle.y);
+        }
+      }
+      if (e.touches.length === 0) {
+        touchStartSingle = null;
+      }
+    });
+
+    function handleCleanTap(x, y) {
+      const now = performance.now();
+      if (now - lastTapTime < 260 && Math.hypot(x - lastTapX, y - lastTapY) < 36) {
+        clearTimeout(tapTimer);
+        lastTapTime = 0;
+        setZoomAtPoint(zoomScale > 1.05 ? 1 : 2.5, x, y, true);
       } else {
-        document.exitFullscreen?.().catch(() => {});
+        lastTapTime = now;
+        lastTapX = x;
+        lastTapY = y;
+        clearTimeout(tapTimer);
+        tapTimer = setTimeout(() => {
+          viewer.classList.toggle('controls-hidden');
+        }, 230);
       }
     }
+
+    // Viewer Topbar Controls
+    viewerCloseBtn.addEventListener('click', closeViewer);
+    viewerRawBadge.addEventListener('click', () => upgradeCurrentToRaw(currIndex));
+    viewerFsBtn.addEventListener('click', toggleNativeFullscreen);
+
+    viewerDownloadBtn.addEventListener('click', async () => {
+      const d = slides[currIndex];
+      if (!d) return;
+      if (d.downloadLocation && accessKey) {
+        fetch(d.downloadLocation, {
+          headers: { Authorization: `Client-ID ${accessKey}`, 'Accept-Version': 'v1' }
+        }).catch(() => {});
+      }
+      try {
+        const res = await fetch(d.rawUrl);
+        const blob = await res.blob();
+        const blobUrl = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = blobUrl;
+        a.download = `unsplash-${d.id}-raw.jpg`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+      } catch {
+        window.open(d.rawUrl, '_blank', 'noopener');
+      }
+    });
 
     // Fetch from Unsplash Official API
     async function fetchPhotos(reset = false) {
@@ -753,6 +1260,7 @@
         hasMore = true;
         seenIds.clear();
         slides.length = 0;
+        viewerTrack.innerHTML = '';
         rebuildColumns();
         errorBox.style.display = 'none';
         window.scrollTo({ top: 0, behavior: 'instant' });
@@ -762,7 +1270,6 @@
       statusBar.textContent = 'Loading clean photos…';
 
       try {
-        // Orientation filter requires /search/photos endpoint on Unsplash API
         const effectiveQuery = query.trim() || (orientation ? 'photography' : '');
         let url;
 
@@ -822,19 +1329,23 @@
             alt: photo.alt_description || photo.description || 'Photo',
             color: photo.color || '#eaeaea',
             downloadLocation: photo.links?.download_location || '',
+            hdLoaded: false,
+            hdLoading: false,
             rawLoaded: false,
             rawLoading: false,
-            thumbEl: null
+            thumbEl: null,
+            slideEl: null
           };
 
           const idx = slides.length;
           slides.push(slideItem);
           appendCardToShortestCol(slideItem, idx);
+          appendSlideToViewerTrack(idx);
         });
 
-        // Update PhotoSwipe live slide counter if currently open in fullscreen
-        if (lightbox.pswp) {
-          lightbox.pswp.ui?.updateIndexIndicator?.();
+        if (viewerOpen) {
+          hydrateWindowAround(currIndex);
+          updateViewerHud();
         }
 
         page += 1;
@@ -850,7 +1361,7 @@
 
     // Infinite scroll observer on main page
     window.addEventListener('scroll', () => {
-      if (isFetching || !hasMore || !accessKey) return;
+      if (viewerOpen || isFetching || !hasMore || !accessKey) return;
       const nearBottom = window.innerHeight + window.scrollY >= document.body.offsetHeight - 1400;
       if (nearBottom) fetchPhotos(false);
     }, { passive: true });
@@ -858,6 +1369,7 @@
     // Auto-hide top bar on downward scroll, reveal on upward scroll
     let lastScrollY = window.scrollY;
     window.addEventListener('scroll', () => {
+      if (viewerOpen) return;
       const currentY = window.scrollY;
       if (currentY > 120 && currentY > lastScrollY + 8 && document.activeElement !== searchInput) {
         topbar.classList.add('hidden');
@@ -867,9 +1379,9 @@
       lastScrollY = currentY;
     }, { passive: true });
 
-    // Reveal topbar if mouse moves to top edge
+    // Reveal topbar if mouse moves to top edge on homescreen
     window.addEventListener('mousemove', (e) => {
-      if (e.clientY <= 24) topbar.classList.remove('hidden');
+      if (!viewerOpen && e.clientY <= 24) topbar.classList.remove('hidden');
     }, { passive: true });
 
     // Rebuild column count cleanly on resize
@@ -913,6 +1425,7 @@
       if (!btn) return;
       topicPills.querySelectorAll('.pill').forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
+      btn.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
       triggerSearch(btn.dataset.query, true);
     });
 
@@ -928,51 +1441,53 @@
       rebuildColumns();
     });
 
-    // Open Fullscreen starting at the first visible photo in the current viewport
-    fullscreenFlowBtn.addEventListener('click', () => {
-      if (!slides.length) return;
-      let startIdx = 0;
-      for (let i = 0; i < slides.length; i++) {
-        const rect = slides[i].thumbEl?.getBoundingClientRect();
-        if (rect && rect.bottom > 80) {
-          startIdx = i;
-          break;
-        }
-      }
-      lightbox.loadAndOpen(startIdx);
-    });
+    fullscreenBtn.addEventListener('click', toggleNativeFullscreen);
 
-    // Keyboard shortcuts (Grid & Fullscreen)
+    // Keyboard shortcuts (Homescreen & Vertical Viewer)
     window.addEventListener('keydown', (e) => {
       const tag = document.activeElement?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
 
-      if (e.key === '/' && !lightbox.pswp) {
+      if (e.key === 'f' || e.key === 'F') {
         e.preventDefault();
-        topbar.classList.remove('hidden');
-        searchInput.focus();
+        toggleNativeFullscreen();
         return;
       }
 
-      if (lightbox.pswp) {
-        const pswp = lightbox.pswp;
-        if (e.key === 'ArrowDown' || e.key === 'PageDown' || e.key === ' ') {
+      if (!viewerOpen) {
+        if (e.key === '/') {
           e.preventDefault();
-          pswp.next();
-        } else if (e.key === 'ArrowUp' || e.key === 'PageUp') {
-          e.preventDefault();
-          pswp.prev();
-        } else if (e.key === 'f' || e.key === 'F') {
-          e.preventDefault();
-          toggleNativeFullscreen();
-        } else if (e.key === 'r' || e.key === 'R') {
-          e.preventDefault();
-          upgradeSlideToRaw(pswp.currSlide, pswp);
-          pswp.currSlide?.zoomTo(1, { x: window.innerWidth / 2, y: window.innerHeight / 2 }, 300);
-        } else if (e.key === 'h' || e.key === 'H') {
-          e.preventDefault();
-          pswp.element?.classList.toggle('pswp--zen-hidden');
+          topbar.classList.remove('hidden');
+          searchInput.focus();
         }
+        return;
+      }
+
+      if (e.key === 'Escape' || e.key === 'Backspace') {
+        e.preventDefault();
+        closeViewer();
+      } else if (e.key === 'ArrowDown' || e.key === 'PageDown' || e.key === 'j' || e.key === 'J' || (e.key === ' ' && !e.shiftKey)) {
+        e.preventDefault();
+        goToSlide(currIndex + 1, true);
+      } else if (e.key === 'ArrowUp' || e.key === 'PageUp' || e.key === 'k' || e.key === 'K' || (e.key === ' ' && e.shiftKey)) {
+        e.preventDefault();
+        goToSlide(currIndex - 1, true);
+      } else if (e.key === 'h' || e.key === 'H') {
+        e.preventDefault();
+        viewer.classList.toggle('controls-hidden');
+      } else if (e.key === 'r' || e.key === 'R') {
+        e.preventDefault();
+        upgradeCurrentToRaw(currIndex);
+        setZoomAtPoint(zoomScale > 1.05 ? 1 : 2, window.innerWidth / 2, window.innerHeight / 2, true);
+      } else if (e.key === '+' || e.key === '=') {
+        e.preventDefault();
+        setZoomAtPoint(zoomScale * 1.3, window.innerWidth / 2, window.innerHeight / 2, true);
+      } else if (e.key === '-' || e.key === '_') {
+        e.preventDefault();
+        setZoomAtPoint(zoomScale / 1.3, window.innerWidth / 2, window.innerHeight / 2, true);
+      } else if (e.key === '0') {
+        e.preventDefault();
+        resetZoom(true);
       }
     });
 
@@ -997,7 +1512,6 @@
     });
 
     saveKeyBtn.addEventListener('click', () => {
-      // Strip accidental 'Client-ID ' prefix if pasted directly from docs
       const cleaned = keyInput.value.trim().replace(/^Client-ID\s+/i, '');
       if (!cleaned) return;
       accessKey = cleaned;
