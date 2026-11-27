@@ -614,6 +614,8 @@
 
     const STORAGE_KEY = 'unsplash_zen_access_key';
     const PER_PAGE = 30;
+    const MIN_BATCH_ITEMS = 16;
+    const MAX_AUTO_PAGES = 4;
 
     // App State
     let accessKey = (localStorage.getItem(STORAGE_KEY) || '').trim();
@@ -624,6 +626,7 @@
     let isFetching = false;
     let hasMore = true;
     let cinemaMode = false;
+    let fetchGeneration = 0;
     let seenIds = new Set();
     let slides = []; // Shared directly as PhotoSwipe dataSource
     let colEls = [];
@@ -657,6 +660,48 @@
 
     function formatMegapixels(w, h) {
       return ((w * h) / 1_000_000).toFixed(1) + ' MP';
+    }
+
+    // Detect Unsplash Illustrations/Vectors across all public API serializers
+    function isIllustrationAsset(item) {
+      if (!item) return false;
+
+      // 1. Explicit asset_type / type field ("illustration", "vector", etc.)
+      const assetType = String(item.asset_type || '').toLowerCase();
+      if (assetType && assetType !== 'photo') return true;
+
+      const recordType = String(item.type || '').toLowerCase();
+      if (recordType && recordType !== 'photo') return true;
+
+      // 2. Canonical Unsplash route (/illustrations/... vs /photos/...)
+      const linkBundle = `${item.links?.html || ''} ${item.links?.self || ''} ${item.links?.download || ''}`;
+      if (/unsplash\.com\/(illustrations?|vectors?)\//i.test(linkBundle)) {
+        return true;
+      }
+
+      // 3. Unsplash Imgix CDN filename prefix (vector-... / premium_vector-... / illustration-...)
+      const urlBundle = `${item.urls?.raw || ''} ${item.urls?.regular || ''}`;
+      if (/unsplash\.com\/(premium_)?(vector|illustration)s?[-_/]/i.test(urlBundle)) {
+        return true;
+      }
+
+      // 4. Submitted to Unsplash's illustrations topic
+      if (item.topic_submissions?.illustrations) {
+        return true;
+      }
+
+      // 5. Creator account publishes exclusively illustrations (0 photos)
+      if (
+        item.user &&
+        typeof item.user.total_photos === 'number' &&
+        typeof item.user.total_illustrations === 'number' &&
+        item.user.total_photos === 0 &&
+        item.user.total_illustrations > 0
+      ) {
+        return true;
+      }
+
+      return false;
     }
 
     // Update subtle edge fades on desktop scrollable category strip
@@ -931,7 +976,7 @@
         }
       });
 
-      // Keep background scroll synced & auto-paginate next 30 items seamlessly
+      // Keep background scroll synced & auto-paginate next batch seamlessly
       pswp.on('change', () => {
         updateRawBadge(pswp);
         const thumb = pswp.currSlide?.data?.thumbEl;
@@ -974,15 +1019,16 @@
       return '';
     }
 
-    // Fetch from Unsplash Official API
+    // Fetch from Unsplash Official API with strict Photo vs. Illustration filtering
     async function fetchPhotos(reset = false) {
       if (!accessKey) {
         openKeyModal();
         return;
       }
-      if (isFetching || (!hasMore && !reset)) return;
 
       if (reset) {
+        fetchGeneration += 1;
+        isFetching = false;
         page = 1;
         hasMore = true;
         seenIds.clear();
@@ -990,96 +1036,137 @@
         rebuildColumns();
         errorBox.style.display = 'none';
         window.scrollTo({ top: 0, behavior: 'instant' });
+      } else if (isFetching || !hasMore) {
+        return;
       }
 
+      const myGen = fetchGeneration;
       isFetching = true;
       statusBar.textContent = illustrationsMode ? 'Loading clean illustrations…' : 'Loading clean photos…';
 
+      let addedInBatch = 0;
+      let pagesFetched = 0;
+
       try {
         const effectiveQuery = getEffectiveSearchQuery();
-        let url;
 
-        if (effectiveQuery) {
-          const params = new URLSearchParams({
-            query: effectiveQuery,
-            page: String(page),
-            per_page: String(PER_PAGE)
+        while (hasMore && addedInBatch < MIN_BATCH_ITEMS && pagesFetched < MAX_AUTO_PAGES) {
+          let url;
+          if (effectiveQuery) {
+            const params = new URLSearchParams({
+              query: effectiveQuery,
+              page: String(page),
+              per_page: String(PER_PAGE)
+            });
+            if (orientation) params.set('orientation', orientation);
+            url = `https://api.unsplash.com/search/photos?${params.toString()}`;
+          } else {
+            const params = new URLSearchParams({
+              page: String(page),
+              per_page: String(PER_PAGE)
+            });
+            url = `https://api.unsplash.com/photos?${params.toString()}`;
+          }
+
+          const res = await fetch(url, {
+            headers: {
+              Authorization: `Client-ID ${accessKey}`,
+              'Accept-Version': 'v1'
+            }
           });
-          if (orientation) params.set('orientation', orientation);
-          url = `https://api.unsplash.com/search/photos?${params.toString()}`;
-        } else {
-          const params = new URLSearchParams({
-            page: String(page),
-            per_page: String(PER_PAGE)
+
+          if (myGen !== fetchGeneration) return;
+
+          if (!res.ok) {
+            if (res.status === 401) {
+              throw new Error('Invalid Unsplash Access Key (401). Click "API Key" to double-check your key.');
+            }
+            if (res.status === 403) {
+              throw new Error('Hourly Demo rate limit reached (50 API calls/hour) or forbidden (403). Wait a bit and scroll again.');
+            }
+            throw new Error(`Unsplash API returned HTTP ${res.status}.`);
+          }
+
+          const data = await res.json();
+          if (myGen !== fetchGeneration) return;
+
+          const items = Array.isArray(data) ? data : (data.results || []);
+          const totalPages = typeof data.total_pages === 'number' ? data.total_pages : Infinity;
+
+          if (items.length === 0) {
+            hasMore = false;
+            break;
+          }
+
+          items.forEach((photo) => {
+            if (!photo?.id || seenIds.has(photo.id) || !photo.urls?.raw) return;
+
+            const isIllus = isIllustrationAsset(photo);
+            if (!illustrationsMode && isIllus) return;
+            if (illustrationsMode && !isIllus) return;
+
+            seenIds.add(photo.id);
+
+            const slideItem = {
+              id: photo.id,
+              msrc: photo.urls.regular,
+              src: withImgParams(photo.urls.raw, 'w=2560&fit=max&q=85&auto=format'),
+              rawUrl: withImgParams(photo.urls.raw, 'q=100'),
+              width: photo.width,
+              height: photo.height,
+              alt: photo.alt_description || photo.description || (illustrationsMode ? 'Illustration' : 'Photo'),
+              color: photo.color || '#eaeaea',
+              downloadLocation: photo.links?.download_location || '',
+              rawLoaded: false,
+              rawLoading: false,
+              thumbEl: null
+            };
+
+            const idx = slides.length;
+            slides.push(slideItem);
+            appendCardToShortestCol(slideItem, idx);
+            addedInBatch += 1;
           });
-          url = `https://api.unsplash.com/photos?${params.toString()}`;
-        }
 
-        const res = await fetch(url, {
-          headers: {
-            Authorization: `Client-ID ${accessKey}`,
-            'Accept-Version': 'v1'
+          pagesFetched += 1;
+          if (page >= totalPages) {
+            hasMore = false;
+          } else {
+            page += 1;
           }
-        });
-
-        if (!res.ok) {
-          if (res.status === 401) {
-            throw new Error('Invalid Unsplash Access Key (401). Click "API Key" to double-check your key.');
-          }
-          if (res.status === 403) {
-            throw new Error('Hourly Demo rate limit reached (50 API calls/hour) or forbidden (403). Wait a bit and scroll again.');
-          }
-          throw new Error(`Unsplash API returned HTTP ${res.status}.`);
         }
-
-        const data = await res.json();
-        const items = Array.isArray(data) ? data : (data.results || []);
-
-        if (items.length === 0) {
-          hasMore = false;
-          const noun = illustrationsMode ? 'illustrations' : 'photos';
-          statusBar.textContent = slides.length ? 'End of stream.' : `No ${noun} matched your search.`;
-          return;
-        }
-
-        items.forEach((photo) => {
-          if (!photo?.id || seenIds.has(photo.id) || !photo.urls?.raw) return;
-          if (!illustrationsMode && photo.asset_type === 'illustration') return;
-          seenIds.add(photo.id);
-
-          const slideItem = {
-            id: photo.id,
-            msrc: photo.urls.regular,
-            src: withImgParams(photo.urls.raw, 'w=2560&fit=max&q=85&auto=format'),
-            rawUrl: withImgParams(photo.urls.raw, 'q=100'),
-            width: photo.width,
-            height: photo.height,
-            alt: photo.alt_description || photo.description || (illustrationsMode ? 'Illustration' : 'Photo'),
-            color: photo.color || '#eaeaea',
-            downloadLocation: photo.links?.download_location || '',
-            rawLoaded: false,
-            rawLoading: false,
-            thumbEl: null
-          };
-
-          const idx = slides.length;
-          slides.push(slideItem);
-          appendCardToShortestCol(slideItem, idx);
-        });
 
         // Update PhotoSwipe live slide counter if currently open in fullscreen
         if (lightbox.pswp) {
           lightbox.pswp.ui?.updateIndexIndicator?.();
         }
 
-        page += 1;
-        statusBar.textContent = '';
+        if (!slides.length) {
+          const noun = illustrationsMode ? 'illustrations' : 'photos';
+          statusBar.textContent = `No ${noun} matched your search.`;
+        } else if (!hasMore) {
+          statusBar.textContent = 'End of stream.';
+        } else {
+          statusBar.textContent = '';
+        }
       } catch (err) {
+        if (myGen !== fetchGeneration) return;
         errorBox.textContent = err.message;
         errorBox.style.display = 'block';
         statusBar.textContent = '';
       } finally {
-        isFetching = false;
+        if (myGen === fetchGeneration) {
+          isFetching = false;
+          // Ensure tall/ultrawide screens fill enough height to scroll
+          if (
+            hasMore &&
+            slides.length > 0 &&
+            errorBox.style.display === 'none' &&
+            document.documentElement.scrollHeight <= window.innerHeight + 260
+          ) {
+            fetchPhotos(false);
+          }
+        }
       }
     }
 
