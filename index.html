@@ -29,6 +29,10 @@
       -webkit-font-smoothing: antialiased;
     }
 
+    :fullscreen {
+      overflow: hidden;
+    }
+
     /* Auto-hiding minimal top bar */
     .topbar {
       position: fixed;
@@ -44,8 +48,12 @@
       backdrop-filter: blur(18px);
       -webkit-backdrop-filter: blur(18px);
       border-bottom: 1px solid var(--border);
+      overflow-x: auto;
+      overflow-y: hidden;
+      scrollbar-width: none;
       transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease;
     }
+    .topbar::-webkit-scrollbar { display: none; }
 
     .topbar.hidden {
       transform: translateY(-100%);
@@ -53,10 +61,16 @@
       pointer-events: none;
     }
 
+    .mobile-search-btn,
+    .mobile-search-close {
+      display: none;
+    }
+
     .search-wrap {
       position: relative;
-      flex: 1;
+      flex: 1 1 220px;
       max-width: 360px;
+      min-width: 180px;
       display: flex;
       align-items: center;
     }
@@ -103,10 +117,8 @@
       display: flex;
       align-items: center;
       gap: 6px;
-      overflow-x: auto;
-      scrollbar-width: none;
+      flex-shrink: 0;
     }
-    .pills::-webkit-scrollbar { display: none; }
 
     .pill, .btn, .select-ctrl {
       background: rgba(0, 0, 0, 0.04);
@@ -118,6 +130,7 @@
       font-weight: 500;
       cursor: pointer;
       white-space: nowrap;
+      flex-shrink: 0;
       transition: all 0.15s ease;
     }
 
@@ -300,11 +313,30 @@
       gap: 8px;
     }
 
-    /* PhotoSwipe v5 Light Theme & Zen mode */
+    /* PhotoSwipe v5 Light Theme, Subpixel Gap Fix & Default-Hidden Controls */
     .pswp {
       --pswp-bg: #f8f8fa;
       --pswp-icon-color: #18181b;
       --pswp-icon-color-secondary: rgba(255, 255, 255, 0.9);
+      inset: 0 !important;
+      width: auto !important;
+      height: auto !important;
+    }
+
+    .pswp__scroll-wrap {
+      inset: 0 !important;
+      width: auto !important;
+      height: auto !important;
+    }
+
+    .pswp__bg {
+      inset: 0 -1px -1px 0 !important;
+      width: auto !important;
+      height: auto !important;
+    }
+
+    .pswp__img {
+      object-fit: cover;
     }
 
     .pswp__counter {
@@ -313,10 +345,20 @@
       font-weight: 500;
     }
 
-    .pswp--zen-hidden .pswp__top-bar,
+    .pswp .pswp__top-bar,
+    .pswp .pswp__button--arrow {
+      transition: opacity 0.2s ease;
+    }
+
+    .pswp--zen-hidden:not(.pswp--peek-top) .pswp__top-bar,
+    .pswp--zen-hidden:not(.pswp--peek-top) .pswp__top-bar > *,
     .pswp--zen-hidden .pswp__button--arrow {
       opacity: 0 !important;
       pointer-events: none !important;
+    }
+
+    .pswp--peek-top .pswp__top-bar {
+      opacity: 1 !important;
     }
 
     .pswp__raw-badge {
@@ -374,24 +416,111 @@
     }
     .pswp__custom-icon-btn:hover { opacity: 1; }
 
+    /* Mobile: Single-line horizontally scrollable bar + expandable search icon */
     @media (max-width: 820px) {
-      .pills { display: none; }
-      .spacer { display: none; }
+      .topbar {
+        gap: 8px;
+        padding: 10px 12px;
+        -webkit-overflow-scrolling: touch;
+      }
+
+      .topbar::after {
+        content: '';
+        flex: 0 0 4px;
+      }
+
+      .spacer {
+        display: none;
+      }
+
+      .mobile-search-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 7px 10px;
+      }
+
+      .search-wrap {
+        display: none;
+      }
+
+      .topbar.search-expanded::after,
+      .topbar.search-expanded .mobile-search-btn,
+      .topbar.search-expanded .pills,
+      .topbar.search-expanded .select-ctrl,
+      .topbar.search-expanded #layoutBtn,
+      .topbar.search-expanded #fullscreenFlowBtn,
+      .topbar.search-expanded #keyBtn {
+        display: none;
+      }
+
+      .topbar.search-expanded .search-wrap {
+        display: flex;
+        flex: 1 1 auto;
+        max-width: none;
+        min-width: 0;
+        width: 100%;
+        gap: 6px;
+      }
+
+      .topbar.search-expanded .mobile-search-close {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(0, 0, 0, 0.04);
+        border: 1px solid var(--border);
+        color: var(--text);
+        border-radius: 8px;
+        width: 32px;
+        height: 32px;
+        flex-shrink: 0;
+        cursor: pointer;
+      }
+
+      .search-input {
+        font-size: 16px;
+        padding: 5px 32px 5px 11px;
+      }
     }
   </style>
 </head>
 <body>
 
   <header class="topbar" id="topbar">
-    <div class="search-wrap">
+    <button
+      class="btn mobile-search-btn"
+      id="mobileSearchBtn"
+      type="button"
+      title="Search photos"
+      aria-label="Open search"
+    >
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="11" cy="11" r="8"></circle>
+        <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+      </svg>
+    </button>
+
+    <div class="search-wrap" id="searchWrap">
+      <button
+        class="mobile-search-close"
+        id="mobileSearchCloseBtn"
+        type="button"
+        title="Collapse search"
+        aria-label="Collapse search"
+      >
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="15 18 9 12 15 6"></polyline>
+        </svg>
+      </button>
       <input
         type="text"
         id="searchInput"
         class="search-input"
-        placeholder="Search clean photos (press / to focus)..."
+        placeholder="Search photos (press / to focus)..."
+        enterkeyhint="search"
         autocomplete="off"
       />
-      <button class="clear-search" id="clearSearchBtn" title="Clear search">×</button>
+      <button class="clear-search" id="clearSearchBtn" type="button" title="Clear search">×</button>
     </div>
 
     <div class="pills" id="topicPills">
@@ -468,6 +597,8 @@
 
     // DOM References
     const topbar = document.getElementById('topbar');
+    const mobileSearchBtn = document.getElementById('mobileSearchBtn');
+    const mobileSearchCloseBtn = document.getElementById('mobileSearchCloseBtn');
     const searchInput = document.getElementById('searchInput');
     const clearSearchBtn = document.getElementById('clearSearchBtn');
     const topicPills = document.getElementById('topicPills');
@@ -548,10 +679,11 @@
       colHeights[shortestIdx] += item.height / item.width;
     }
 
-    // PhotoSwipe v5 Initialization
+    // PhotoSwipe v5 Initialization — controls hidden by default + subpixel-exact viewport size
     const lightbox = new PhotoSwipeLightbox({
       dataSource: slides,
       pswpModule: PhotoSwipe,
+      mainClass: 'pswp--zen-hidden',
       bgOpacity: 1,
       spacing: 0.05,
       loop: false,
@@ -562,6 +694,22 @@
       initialZoomLevel: 'fit',
       secondaryZoomLevel: (zoomLevel) => Math.max(1, zoomLevel.fit * 2),
       maxZoomLevel: (zoomLevel) => Math.max(2.5, zoomLevel.fit * 4),
+      getViewportSizeFn: (options, pswp) => {
+        const pswpRect = pswp?.element?.getBoundingClientRect();
+        const docRect = document.documentElement.getBoundingClientRect();
+        const rawW = (pswpRect && pswpRect.width) ? pswpRect.width : (docRect.width || document.documentElement.clientWidth);
+        const rawH = (pswpRect && pswpRect.height) ? pswpRect.height : window.innerHeight;
+        return {
+          x: Math.ceil(rawW - 0.01),
+          y: Math.ceil(rawH - 0.01)
+        };
+      },
+      tapAction: () => {
+        const el = lightbox.pswp?.element;
+        if (!el) return;
+        const hidden = el.classList.toggle('pswp--zen-hidden');
+        if (!hidden) el.classList.add('pswp--ui-visible');
+      }
     });
 
     // Smooth zoom animation back and forth to grid thumbnail
@@ -626,6 +774,11 @@
 
       preloader.src = rawUrl;
     }
+
+    // Ensure controls are hidden right from frame 1 when opening
+    lightbox.on('firstUpdate', () => {
+      lightbox.pswp?.element?.classList.add('pswp--zen-hidden');
+    });
 
     // Register minimal custom controls inside PhotoSwipe toolbar
     lightbox.on('uiRegister', () => {
@@ -701,6 +854,16 @@
     lightbox.on('afterInit', () => {
       const pswp = lightbox.pswp;
       updateRawBadge(pswp);
+
+      // Desktop mouse: peek top bar only when pointer reaches the very top edge
+      pswp.element?.addEventListener('pointermove', (e) => {
+        if (e.pointerType !== 'mouse') return;
+        if (e.clientY <= 16) {
+          pswp.element.classList.add('pswp--peek-top', 'pswp--ui-visible');
+        } else if (e.clientY > 68) {
+          pswp.element.classList.remove('pswp--peek-top');
+        }
+      }, { passive: true });
 
       // Automatically swap in RAW original quality the moment user zooms past fit
       pswp.on('zoomPanUpdate', ({ slide }) => {
@@ -859,7 +1022,8 @@
     let lastScrollY = window.scrollY;
     window.addEventListener('scroll', () => {
       const currentY = window.scrollY;
-      if (currentY > 120 && currentY > lastScrollY + 8 && document.activeElement !== searchInput) {
+      const searchOpen = topbar.classList.contains('search-expanded') || document.activeElement === searchInput;
+      if (currentY > 120 && currentY > lastScrollY + 8 && !searchOpen) {
         topbar.classList.add('hidden');
       } else if (currentY < lastScrollY - 8 || currentY <= 60) {
         topbar.classList.remove('hidden');
@@ -875,10 +1039,47 @@
     // Rebuild column count cleanly on resize
     let resizeTimer;
     window.addEventListener('resize', () => {
+      if (window.innerWidth > 820) {
+        topbar.classList.remove('search-expanded');
+      }
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(() => {
         if (colEls.length !== getColumnCount()) rebuildColumns();
       }, 180);
+    });
+
+    // Mobile expandable search helpers
+    function expandMobileSearch() {
+      topbar.classList.remove('hidden');
+      if (window.innerWidth <= 820) {
+        topbar.classList.add('search-expanded');
+      }
+      searchInput.focus();
+    }
+
+    function collapseMobileSearch() {
+      topbar.classList.remove('search-expanded');
+      searchInput.value = query;
+      clearSearchBtn.classList.toggle('visible', query.length > 0);
+      searchInput.blur();
+    }
+
+    function syncSearchActiveBadge() {
+      let matchedPill = false;
+      topicPills.querySelectorAll('.pill').forEach((btn) => {
+        if (btn.dataset.query === query.toLowerCase()) matchedPill = true;
+      });
+      mobileSearchBtn.classList.toggle('active', query.length > 0 && !matchedPill);
+    }
+
+    mobileSearchBtn.addEventListener('click', expandMobileSearch);
+    mobileSearchCloseBtn.addEventListener('click', collapseMobileSearch);
+
+    // Collapse mobile search when tapping outside the topbar
+    document.addEventListener('pointerdown', (e) => {
+      if (topbar.classList.contains('search-expanded') && !topbar.contains(e.target)) {
+        collapseMobileSearch();
+      }
     });
 
     // Search & Filter Controls
@@ -892,13 +1093,18 @@
           btn.classList.toggle('active', btn.dataset.query === query.toLowerCase());
         });
       }
+      syncSearchActiveBadge();
       fetchPhotos(true);
     }
 
     searchInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
+        const val = searchInput.value;
+        topbar.classList.remove('search-expanded');
         searchInput.blur();
-        triggerSearch(searchInput.value);
+        triggerSearch(val);
+      } else if (e.key === 'Escape') {
+        collapseMobileSearch();
       }
     });
 
@@ -906,7 +1112,14 @@
       clearSearchBtn.classList.toggle('visible', searchInput.value.length > 0);
     });
 
-    clearSearchBtn.addEventListener('click', () => triggerSearch(''));
+    // Keep input focused when pressing the clear '×' button
+    clearSearchBtn.addEventListener('pointerdown', (e) => e.preventDefault());
+    clearSearchBtn.addEventListener('click', () => {
+      searchInput.value = '';
+      clearSearchBtn.classList.remove('visible');
+      if (query) triggerSearch('');
+      searchInput.focus();
+    });
 
     topicPills.addEventListener('click', (e) => {
       const btn = e.target.closest('.pill');
@@ -949,8 +1162,7 @@
 
       if (e.key === '/' && !lightbox.pswp) {
         e.preventDefault();
-        topbar.classList.remove('hidden');
-        searchInput.focus();
+        expandMobileSearch();
         return;
       }
 
@@ -971,7 +1183,11 @@
           pswp.currSlide?.zoomTo(1, { x: window.innerWidth / 2, y: window.innerHeight / 2 }, 300);
         } else if (e.key === 'h' || e.key === 'H') {
           e.preventDefault();
-          pswp.element?.classList.toggle('pswp--zen-hidden');
+          const el = pswp.element;
+          if (el) {
+            const hidden = el.classList.toggle('pswp--zen-hidden');
+            if (!hidden) el.classList.add('pswp--ui-visible');
+          }
         }
       }
     });
