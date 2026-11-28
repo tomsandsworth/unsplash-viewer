@@ -347,6 +347,33 @@
       border-color: rgba(0, 0, 0, 0.35);
     }
 
+    .seen-cache-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px;
+      margin-bottom: 14px;
+      border-radius: 8px;
+      background: rgba(0, 0, 0, 0.03);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .link-btn {
+      background: none;
+      border: none;
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 2px 6px;
+      border-radius: 5px;
+    }
+    .link-btn:hover {
+      background: rgba(0, 0, 0, 0.07);
+    }
+
     .modal-actions {
       display: flex;
       justify-content: flex-end;
@@ -686,6 +713,11 @@
         autocomplete="off"
       />
 
+      <div class="seen-cache-row">
+        <span id="seenCountLabel">Seen cache: 0 / 10,000</span>
+        <button class="link-btn" id="clearSeenBtn" type="button">Clear</button>
+      </div>
+
       <div class="modal-actions">
         <button class="btn" id="toggleKeyVisBtn" type="button">Show</button>
         <button class="btn" id="closeModalBtn" type="button">Close</button>
@@ -703,13 +735,89 @@
     const STORAGE_ACTIVE_KEY_IDX = 'unsplash_zen_active_key_idx';
     const STORAGE_VIEWER_BG = 'unsplash_zen_viewer_bg';
     const STORAGE_PAGE_COUNTS = 'unsplash_zen_page_counts_v1';
+    const STORAGE_SEEN_HISTORY = 'unsplash_zen_seen_history_v1';
 
+    const SEEN_HISTORY_CAPACITY = 10_000;
     const COMPACT_BREAKPOINT = 980;
     const PER_PAGE = 30;
     const MIN_BATCH_ITEMS = 16;
     const MAX_AUTO_PAGES = 4;
+    const MAX_EMPTY_UNSEEN_PAGES = 4;
     const MAX_RANDOM_WINDOW = 60; // Up to 1,800 results per random window
     const MAX_UNSPLASH_SEARCH_PAGES = 200;
+
+    /**
+     * O(1) Fixed-Capacity Seen-Image Set backed by ES6 Set insertion order + localStorage.
+     * Evicts the oldest image ID automatically once capacity (10,000) is exceeded.
+     */
+    class FixedCapacitySeenSet {
+      constructor(capacity, storageKey) {
+        this.capacity = capacity;
+        this.storageKey = storageKey;
+        this.set = new Set();
+        this.dirty = false;
+        this.load();
+      }
+
+      load() {
+        try {
+          const raw = localStorage.getItem(this.storageKey);
+          if (!raw) return;
+          const items = raw.split('\n');
+          const start = Math.max(0, items.length - this.capacity);
+          for (let i = start; i < items.length; i++) {
+            const id = items[i];
+            if (id) this.set.add(id);
+          }
+        } catch {}
+      }
+
+      get size() {
+        return this.set.size;
+      }
+
+      has(id) {
+        return this.set.has(id);
+      }
+
+      add(id) {
+        if (!id) return;
+        if (this.set.has(id)) {
+          // Move to most-recent position in insertion order
+          this.set.delete(id);
+        } else if (this.set.size >= this.capacity) {
+          const oldest = this.set.values().next().value;
+          this.set.delete(oldest);
+        }
+        this.set.add(id);
+        this.dirty = true;
+      }
+
+      clear() {
+        this.set.clear();
+        this.dirty = false;
+        try {
+          localStorage.removeItem(this.storageKey);
+        } catch {}
+      }
+
+      flush() {
+        if (!this.dirty) return;
+        this.dirty = false;
+        try {
+          localStorage.setItem(this.storageKey, Array.from(this.set).join('\n'));
+        } catch {
+          // Trim oldest half if browser storage quota is nearly full
+          try {
+            const trimmed = Array.from(this.set).slice(-Math.floor(this.capacity / 2));
+            this.set = new Set(trimmed);
+            localStorage.setItem(this.storageKey, trimmed.join('\n'));
+          } catch {}
+        }
+      }
+    }
+
+    const seenHistory = new FixedCapacitySeenSet(SEEN_HISTORY_CAPACITY, STORAGE_SEEN_HISTORY);
 
     // App State
     let accessKey = (localStorage.getItem(STORAGE_KEY) || '').trim();
@@ -721,16 +829,24 @@
     let orientation = '';
     let illustrationsMode = false;
     let isFetching = false;
+    let apiHasMore = true;
     let hasMore = true;
+    let unseenExhausted = false;
+    let emptyUnseenPagesInRow = 0;
     let cinemaMode = false;
     let fetchGeneration = 0;
 
-    // Random pagination deck state for /search/photos
+    // Random pagination deck + visited-page tracker for /search/photos
     let pageDeck = [];
+    let visitedPages = new Set();
     let maxDeckPageLoaded = 0;
     let knownTotalPagesForCurrent = null;
 
-    let seenIds = new Set();
+    // Active stream deduplication + fallback pool when a query has no unseen images left
+    let currentStreamIds = new Set();
+    let currentStreamPaths = new Set();
+    let recyclePool = new Map();
+
     let slides = []; // Shared directly as PhotoSwipe dataSource
     let colEls = [];
     let colHeights = [];
@@ -756,6 +872,8 @@
     const keyInput2 = document.getElementById('keyInput2');
     const key1Status = document.getElementById('key1Status');
     const key2Status = document.getElementById('key2Status');
+    const seenCountLabel = document.getElementById('seenCountLabel');
+    const clearSeenBtn = document.getElementById('clearSeenBtn');
     const toggleKeyVisBtn = document.getElementById('toggleKeyVisBtn');
     const closeModalBtn = document.getElementById('closeModalBtn');
     const saveKeyBtn = document.getElementById('saveKeyBtn');
@@ -786,6 +904,16 @@
       } catch {}
     }
 
+    function updateSeenCountUi() {
+      seenCountLabel.textContent = `Seen cache: ${seenHistory.size.toLocaleString()} / ${SEEN_HISTORY_CAPACITY.toLocaleString()}`;
+    }
+
+    function getRawPathname(rawUrl) {
+      if (!rawUrl) return '';
+      const qIdx = rawUrl.indexOf('?');
+      return qIdx === -1 ? rawUrl : rawUrl.slice(0, qIdx);
+    }
+
     function shuffleArray(arr) {
       for (let i = arr.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
@@ -794,10 +922,10 @@
       return arr;
     }
 
-    function buildShuffledPageDeck(minPage, maxPage, excludePage = null) {
+    function buildShuffledPageDeck(minPage, maxPage, excludedPages = null) {
       const deck = [];
       for (let p = minPage; p <= maxPage; p++) {
-        if (p !== excludePage) deck.push(p);
+        if (!excludedPages || !excludedPages.has(p)) deck.push(p);
       }
       return shuffleArray(deck);
     }
@@ -809,6 +937,24 @@
 
     function formatMegapixels(w, h) {
       return ((w * h) / 1_000_000).toFixed(1) + ' MP';
+    }
+
+    function toSlideItem(photo) {
+      return {
+        id: photo.id,
+        rawPath: getRawPathname(photo.urls.raw),
+        msrc: photo.urls.regular,
+        src: withImgParams(photo.urls.raw, 'w=2560&fit=max&q=85&auto=format'),
+        rawUrl: withImgParams(photo.urls.raw, 'q=100'),
+        width: photo.width,
+        height: photo.height,
+        alt: photo.alt_description || photo.description || (illustrationsMode ? 'Illustration' : 'Photo'),
+        color: photo.color || '#eaeaea',
+        downloadLocation: photo.links?.download_location || '',
+        rawLoaded: false,
+        rawLoading: false,
+        thumbEl: null
+      };
     }
 
     // Viewer Light / Dark Background Toggle
@@ -882,8 +1028,7 @@
 
       const isRateLimit = firstRes.status === 403 || firstRes.status === 429;
 
-      // When active key hits rate limit / 403 and a second key is configured:
-      // switch to the other key and stay on it until it also hits the limit.
+      // Switch to the other key and stay on it until it also hits the limit
       if (keys.length === 2 && isRateLimit) {
         const nextIdx = firstIdx === 0 ? 1 : 0;
         setActiveKeyIndex(nextIdx);
@@ -898,7 +1043,6 @@
         if (secondRes.ok) return secondRes;
 
         if (secondRes.status === 403 || secondRes.status === 429) {
-          // Second key also reached the limit — switch pointer back to Key 1 for next time
           setActiveKeyIndex(0);
           throw new Error(
             'Hourly Demo rate limit reached (50 API calls/hour) or forbidden (403) on both API keys. Wait a bit and scroll again.'
@@ -1281,29 +1425,30 @@
       return cleanQuery;
     }
 
-    // Pick next random page for /search/photos across the available page range
+    // Pick next unvisited random page for /search/photos across the available page range
     function pickNextSearchPage(cacheKey, isPresetQuery) {
       if (knownTotalPagesForCurrent === null && typeof cachedPageCounts[cacheKey] === 'number') {
         const cachedTotal = cachedPageCounts[cacheKey];
         if (cachedTotal > 0) {
           knownTotalPagesForCurrent = cachedTotal;
           maxDeckPageLoaded = Math.min(cachedTotal, MAX_RANDOM_WINDOW);
-          pageDeck = buildShuffledPageDeck(1, maxDeckPageLoaded);
+          pageDeck = buildShuffledPageDeck(1, maxDeckPageLoaded, visitedPages);
         }
       }
 
       if (knownTotalPagesForCurrent !== null) {
-        if (pageDeck.length === 0) {
-          if (maxDeckPageLoaded < knownTotalPagesForCurrent) {
-            const nextStart = maxDeckPageLoaded + 1;
-            const nextEnd = Math.min(knownTotalPagesForCurrent, maxDeckPageLoaded + MAX_RANDOM_WINDOW);
-            maxDeckPageLoaded = nextEnd;
-            pageDeck = buildShuffledPageDeck(nextStart, nextEnd);
-          } else {
-            return null;
-          }
+        while (pageDeck.length > 0) {
+          const candidate = pageDeck.pop();
+          if (!visitedPages.has(candidate)) return candidate;
         }
-        return pageDeck.pop();
+        if (maxDeckPageLoaded < knownTotalPagesForCurrent) {
+          const nextStart = maxDeckPageLoaded + 1;
+          const nextEnd = Math.min(knownTotalPagesForCurrent, maxDeckPageLoaded + MAX_RANDOM_WINDOW);
+          maxDeckPageLoaded = nextEnd;
+          pageDeck = buildShuffledPageDeck(nextStart, nextEnd, visitedPages);
+          return pageDeck.length ? pageDeck.pop() : null;
+        }
+        return null;
       }
 
       // First-ever visit to this query: pick a random initial page probe
@@ -1316,7 +1461,21 @@
       return 1 + Math.floor(Math.random() * probeRange);
     }
 
-    // Fetch from Unsplash Official API with true cross-page randomization & key failover
+    // Pull previously seen items ONLY when no unseen images remain in the current category/search
+    function drainRecyclePool(countNeeded) {
+      if (countNeeded <= 0 || recyclePool.size === 0) return [];
+      const available = shuffleArray(Array.from(recyclePool.values()));
+      const selected = available.slice(0, countNeeded);
+      for (const item of selected) {
+        recyclePool.delete(item.id);
+        currentStreamIds.add(item.id);
+        if (item.rawPath) currentStreamPaths.add(item.rawPath);
+        seenHistory.add(item.id);
+      }
+      return selected;
+    }
+
+    // Fetch from Unsplash Official API with 10,000-ID deduplication + exhaustion fallback
     async function fetchPhotos(reset = false) {
       if (!accessKey) {
         openKeyModal();
@@ -1326,11 +1485,17 @@
       if (reset) {
         fetchGeneration += 1;
         isFetching = false;
+        apiHasMore = true;
         hasMore = true;
+        unseenExhausted = false;
+        emptyUnseenPagesInRow = 0;
         pageDeck = [];
+        visitedPages.clear();
         maxDeckPageLoaded = 0;
         knownTotalPagesForCurrent = null;
-        seenIds.clear();
+        currentStreamIds.clear();
+        currentStreamPaths.clear();
+        recyclePool.clear();
         slides.length = 0;
         rebuildColumns();
         errorBox.style.display = 'none';
@@ -1343,32 +1508,51 @@
       isFetching = true;
       statusBar.textContent = illustrationsMode ? 'Loading clean illustrations…' : 'Loading clean photos…';
 
-      const batchItems = [];
+      const unseenBatch = [];
+      let fallbackBatch = [];
       let pagesFetched = 0;
       let didRecoverProbe = false;
 
       try {
+        // If unseen photos were already exhausted on an earlier scroll batch and we still have
+        // cached fallback items for this query, serve them before making extra API requests.
+        if ((unseenExhausted || !apiHasMore) && recyclePool.size > 0) {
+          fallbackBatch = drainRecyclePool(PER_PAGE);
+          // Once recyclePool empties, allow checking remaining unvisited pages if any exist
+          if (recyclePool.size === 0 && apiHasMore) {
+            unseenExhausted = false;
+            emptyUnseenPagesInRow = 0;
+          }
+        }
+
         const effectiveQuery = getEffectiveSearchQuery();
         const cacheKey = `${effectiveQuery.toLowerCase()}||${orientation}`;
         const isPresetQuery = presetQueries.has(query.trim().toLowerCase());
 
-        while (hasMore && batchItems.length < MIN_BATCH_ITEMS && pagesFetched < MAX_AUTO_PAGES) {
+        while (
+          fallbackBatch.length === 0 &&
+          apiHasMore &&
+          !unseenExhausted &&
+          unseenBatch.length < MIN_BATCH_ITEMS &&
+          pagesFetched < MAX_AUTO_PAGES
+        ) {
           let url;
           let requestedPage = 1;
 
           if (!effectiveQuery) {
-            // Editorial mode: fetch 30 truly random curated photos across Unsplash's entire library
+            // Editorial mode: fetch 30 random curated photos across Unsplash's entire library
             const params = new URLSearchParams({ count: String(PER_PAGE) });
             if (orientation) params.set('orientation', orientation);
             url = `https://api.unsplash.com/photos/random?${params.toString()}`;
           } else {
-            // Categories, Searches, and Illustrations: sample random pages across the result set
             const nextPage = pickNextSearchPage(cacheKey, isPresetQuery);
             if (nextPage === null) {
-              hasMore = false;
+              apiHasMore = false;
               break;
             }
             requestedPage = nextPage;
+            visitedPages.add(requestedPage);
+
             const params = new URLSearchParams({
               query: effectiveQuery,
               page: String(requestedPage),
@@ -1393,26 +1577,26 @@
 
             if (cappedTotalPages <= 0) {
               knownTotalPagesForCurrent = 0;
-              hasMore = false;
+              apiHasMore = false;
               break;
             }
 
-            if (knownTotalPagesForCurrent === null || cappedTotalPages < knownTotalPagesForCurrent) {
+            if (knownTotalPagesForCurrent === null) {
               knownTotalPagesForCurrent = cappedTotalPages;
               maxDeckPageLoaded = Math.min(cappedTotalPages, MAX_RANDOM_WINDOW);
-              pageDeck = buildShuffledPageDeck(
-                1,
-                maxDeckPageLoaded,
-                requestedPage <= maxDeckPageLoaded ? requestedPage : null
-              );
+              pageDeck = buildShuffledPageDeck(1, maxDeckPageLoaded, visitedPages);
+            } else if (cappedTotalPages < knownTotalPagesForCurrent) {
+              // Prune out-of-range page numbers without re-adding already visited pages
+              knownTotalPagesForCurrent = cappedTotalPages;
+              maxDeckPageLoaded = Math.min(maxDeckPageLoaded, cappedTotalPages);
+              pageDeck = pageDeck.filter((p) => p <= cappedTotalPages && !visitedPages.has(p));
             }
 
-            // If an initial random page probe landed past total_pages on a small niche search,
-            // recover immediately with a valid random page from the newly discovered range.
+            // Recover immediately if an initial random probe landed beyond total_pages
             if (requestedPage > cappedTotalPages && !didRecoverProbe) {
               didRecoverProbe = true;
-              if (pageDeck.length === 0) {
-                hasMore = false;
+              if (pageDeck.length === 0 && maxDeckPageLoaded >= cappedTotalPages) {
+                apiHasMore = false;
                 break;
               }
               continue;
@@ -1421,39 +1605,57 @@
 
           if (items.length === 0) {
             if (!effectiveQuery || (pageDeck.length === 0 && maxDeckPageLoaded >= (knownTotalPagesForCurrent || 0))) {
-              hasMore = false;
+              apiHasMore = false;
               break;
             }
             pagesFetched += 1;
             continue;
           }
 
+          let unseenAddedThisPage = 0;
+
           items.forEach((photo) => {
-            if (!photo?.id || seenIds.has(photo.id) || !photo.urls?.raw) return;
+            if (!photo?.id || !photo.urls?.raw) return;
 
             const isIllus = isIllustrationAsset(photo);
             if (!illustrationsMode && isIllus) return;
             if (illustrationsMode && !isIllus) return;
 
-            seenIds.add(photo.id);
+            const rawPath = getRawPathname(photo.urls.raw);
+            // Never allow duplicates within the active scroll stream
+            if (currentStreamIds.has(photo.id) || (rawPath && currentStreamPaths.has(rawPath))) {
+              return;
+            }
 
-            batchItems.push({
-              id: photo.id,
-              msrc: photo.urls.regular,
-              src: withImgParams(photo.urls.raw, 'w=2560&fit=max&q=85&auto=format'),
-              rawUrl: withImgParams(photo.urls.raw, 'q=100'),
-              width: photo.width,
-              height: photo.height,
-              alt: photo.alt_description || photo.description || (illustrationsMode ? 'Illustration' : 'Photo'),
-              color: photo.color || '#eaeaea',
-              downloadLocation: photo.links?.download_location || '',
-              rawLoaded: false,
-              rawLoading: false,
-              thumbEl: null
-            });
+            const slideItem = toSlideItem(photo);
+
+            // Check 10,000-capacity persistent seen list
+            if (seenHistory.has(photo.id)) {
+              if (!recyclePool.has(photo.id)) {
+                recyclePool.set(photo.id, slideItem);
+              }
+              return;
+            }
+
+            // Fresh unseen image: accept immediately and record in 10,000-capacity list
+            currentStreamIds.add(photo.id);
+            if (rawPath) currentStreamPaths.add(rawPath);
+            recyclePool.delete(photo.id);
+            seenHistory.add(photo.id);
+            unseenBatch.push(slideItem);
+            unseenAddedThisPage += 1;
           });
 
           pagesFetched += 1;
+
+          if (unseenAddedThisPage === 0) {
+            emptyUnseenPagesInRow += 1;
+            if (emptyUnseenPagesInRow >= MAX_EMPTY_UNSEEN_PAGES) {
+              unseenExhausted = true;
+            }
+          } else {
+            emptyUnseenPagesInRow = 0;
+          }
 
           if (
             effectiveQuery &&
@@ -1461,17 +1663,32 @@
             pageDeck.length === 0 &&
             maxDeckPageLoaded >= knownTotalPagesForCurrent
           ) {
-            hasMore = false;
+            apiHasMore = false;
           }
         }
 
-        // Shuffle all accepted items across the fetched batch before rendering
-        shuffleArray(batchItems);
-        batchItems.forEach((slideItem) => {
+        // Shuffle unseen items first so genuinely new pictures always appear before any fallback
+        shuffleArray(unseenBatch);
+
+        // Fallback: ONLY if no more unseen images are available in this category/query,
+        // fill remaining batch slots from recyclePool (still never repeating in this scroll).
+        if ((unseenExhausted || !apiHasMore) && unseenBatch.length < MIN_BATCH_ITEMS && recyclePool.size > 0) {
+          const needed = PER_PAGE - unseenBatch.length;
+          fallbackBatch = fallbackBatch.concat(drainRecyclePool(needed));
+        }
+
+        const finalBatch = unseenBatch.concat(fallbackBatch);
+        finalBatch.forEach((slideItem) => {
           const idx = slides.length;
           slides.push(slideItem);
           appendCardToShortestCol(slideItem, idx);
         });
+
+        // Persist updated 10,000-capacity seen list to localStorage
+        seenHistory.flush();
+        updateSeenCountUi();
+
+        hasMore = apiHasMore || recyclePool.size > 0;
 
         // Update PhotoSwipe live slide counter if currently open in fullscreen
         if (lightbox.pswp) {
@@ -1505,6 +1722,9 @@
         }
       }
     }
+
+    // Flush any pending seen IDs if page is hidden/closed
+    window.addEventListener('pagehide', () => seenHistory.flush());
 
     // Infinite scroll observer on main page
     window.addEventListener('scroll', () => {
@@ -1702,11 +1922,12 @@
       }
     });
 
-    // Access Key Modal Logic
+    // Access Key & Seen Cache Modal Logic
     function openKeyModal() {
       keyInput.value = accessKey;
       keyInput2.value = accessKey2;
       updateKeyUiIndicators();
+      updateSeenCountUi();
       keyModal.classList.add('open');
       setTimeout(() => keyInput.focus(), 50);
     }
@@ -1717,6 +1938,11 @@
 
     keyBtn.addEventListener('click', openKeyModal);
     closeModalBtn.addEventListener('click', closeKeyModal);
+
+    clearSeenBtn.addEventListener('click', () => {
+      seenHistory.clear();
+      updateSeenCountUi();
+    });
 
     toggleKeyVisBtn.addEventListener('click', () => {
       const isHidden = keyInput.type === 'password';
@@ -1770,6 +1996,7 @@
 
     // Initial boot
     updateKeyUiIndicators();
+    updateSeenCountUi();
     rebuildColumns();
     updatePillsFade();
     if (accessKey) {
