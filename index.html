@@ -1191,7 +1191,7 @@
       colHeights[shortestIdx] += item.height / item.width;
     }
 
-    // PhotoSwipe v5 Initialization — controls hidden by default + subpixel-exact viewport size
+    // PhotoSwipe v5 Initialization — pinch-out never closes viewer, controls hidden by default
     const lightbox = new PhotoSwipeLightbox({
       dataSource: slides,
       pswpModule: PhotoSwipe,
@@ -1200,7 +1200,7 @@
       spacing: 0.05,
       loop: false,
       wheelToZoom: true,
-      pinchToClose: true,
+      pinchToClose: false,
       closeOnVerticalDrag: true,
       preload: [1, 2],
       initialZoomLevel: 'fit',
@@ -1364,6 +1364,38 @@
     lightbox.on('afterInit', () => {
       const pswp = lightbox.pswp;
       updateRawBadge(pswp);
+
+      // Guard against trailing single-finger motion at the end of a 2-finger pinch triggering vertical-drag close
+      const activeTouchPointers = new Set();
+      let pinchCooldownTimer = null;
+
+      const onTouchPointerDown = (e) => {
+        if (e.pointerType !== 'touch') return;
+        activeTouchPointers.add(e.pointerId);
+        if (activeTouchPointers.size >= 2 || pinchCooldownTimer !== null) {
+          clearTimeout(pinchCooldownTimer);
+          pinchCooldownTimer = null;
+          pswp.options.closeOnVerticalDrag = false;
+        }
+      };
+
+      const onTouchPointerEnd = (e) => {
+        if (e.pointerType !== 'touch') return;
+        activeTouchPointers.delete(e.pointerId);
+        if (activeTouchPointers.size === 0 && !pswp.options.closeOnVerticalDrag) {
+          clearTimeout(pinchCooldownTimer);
+          pinchCooldownTimer = setTimeout(() => {
+            pinchCooldownTimer = null;
+            if (lightbox.pswp === pswp) {
+              pswp.options.closeOnVerticalDrag = true;
+            }
+          }, 350);
+        }
+      };
+
+      pswp.element?.addEventListener('pointerdown', onTouchPointerDown, { capture: true, passive: true });
+      pswp.element?.addEventListener('pointerup', onTouchPointerEnd, { capture: true, passive: true });
+      pswp.element?.addEventListener('pointercancel', onTouchPointerEnd, { capture: true, passive: true });
 
       // Desktop mouse: peek top bar only when pointer reaches the very top edge
       pswp.element?.addEventListener('pointermove', (e) => {
